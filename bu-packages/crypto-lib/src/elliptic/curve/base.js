@@ -290,6 +290,11 @@ BaseCurve.prototype.decodePoint = function decodePoint(bytes, enc) {
     var res =  this.point(bytes.slice(1, 1 + len),
       bytes.slice(1 + len, 1 + 2 * len));
 
+    // An off-curve point reaching a secret-scalar multiplication (ECDH, key tweak) leaks
+    // private key bits. The compressed branch below cannot produce one, this one can.
+    if (!res.validate())
+      throw new Error('decodePoint: point not on curve');
+
     return res;
   } else if ((bytes[0] === 0x02 || bytes[0] === 0x03) &&
               bytes.length - 1 === len) {

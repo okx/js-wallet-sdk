@@ -74,10 +74,22 @@ export type MuxedAddressParam = {
 
 export class StellarWallet extends BaseWallet {
     //https://github.com/Lobstrco/stellar-protocol/blob/8cfe955ad6ecf4ce8763ee702eddd5fec882bc92/ecosystem/sep-0005.md?plain=1#L53
+    /**
+     * Returns the BIP44 HD derivation path for Stellar (SEP-0005).
+     *
+     * @param param - Derivation path parameters
+     * @param param.index - Account index (0-based); required
+     * @returns BIP44 path string, e.g. "m/44'/148'/0'"
+     */
     async getDerivedPath(param: GetDerivedPathParam): Promise<any> {
         return `m/44'/148'/${param.index}'`;
     }
 
+    /**
+     * Generates a random Stellar private key encoded as a StrKey secret seed.
+     *
+     * @returns StrKey-encoded Ed25519 secret seed string (starts with 'S', 56 chars, base32 + CRC-16)
+     */
     async getRandomPrivateKey(): Promise<any> {
         try {
             let pri = signUtil.ed25519.ed25519_getRandomPrivateKey(
@@ -92,6 +104,14 @@ export class StellarWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Derives a Stellar private key from a mnemonic and HD path, encoded as a StrKey secret seed.
+     *
+     * @param param - Derivation parameters
+     * @param param.mnemonic - BIP39 mnemonic phrase; required
+     * @param param.hdPath - BIP44 derivation path string, e.g. "m/44'/148'/0'"; required
+     * @returns StrKey-encoded Ed25519 secret seed string (starts with 'S', 56 chars, base32 + CRC-16)
+     */
     async getDerivedPrivateKey(param: DerivePriKeyParams): Promise<any> {
         try {
             const key = await signUtil.ed25519.ed25519_getDerivedPrivateKey(
@@ -108,6 +128,13 @@ export class StellarWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Validates a Stellar StrKey-encoded private key (secret seed).
+     *
+     * @param param - Validation parameters
+     * @param param.privateKey - StrKey-encoded Ed25519 secret seed to validate (starts with 'S')
+     * @returns Object with shape {isValid: boolean, privateKey: string}; isValid is false if the key is malformed or all-zero
+     */
     validPrivateKey(param: ValidPrivateKeyParams): Promise<any> {
         let isValid;
         try {
@@ -128,6 +155,13 @@ export class StellarWallet extends BaseWallet {
         return Promise.resolve(data);
     }
 
+    /**
+     * Derives the Stellar public address and raw public key from a StrKey-encoded secret seed.
+     *
+     * @param param - Address generation parameters
+     * @param param.privateKey - StrKey-encoded Ed25519 secret seed (starts with 'S', 56 chars, base32 + CRC-16); required
+     * @returns Object with shape {address: string, publicKey: string} where address is the G-address and publicKey is the hex-encoded raw public key
+     */
     getNewAddress(param: NewAddressParams): Promise<any> {
         try {
             let k = Keypair.fromSecret(param.privateKey);
@@ -144,6 +178,14 @@ export class StellarWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Encodes a regular Stellar G-address into a muxed (M-address) account address with an embedded account ID.
+     *
+     * @param param - Muxed address parameters
+     * @param param.address - Base Stellar G-address to be muxed; required
+     * @param param.id - Numeric account ID string to embed in the muxed address; required
+     * @returns Muxed M-address string
+     */
     getMuxedAddress(param: MuxedAddressParam): Promise<any> {
         try {
             if (!param.address) {
@@ -157,6 +199,14 @@ export class StellarWallet extends BaseWallet {
     }
 
     //https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0043.md
+    /**
+     * Signs a personal message on Stellar. Not implemented — SEP-0043 personal message signing is pending.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Stellar StrKey-encoded secret seed (starts with 'S', 56 chars, base32 + CRC-16)
+     * @param param.data - Message payload (unused; method always rejects)
+     * @returns Always rejects with NotImplementedError
+     */
     signMessage(param: SignTxParams): Promise<string> {
         return Promise.reject(NotImplementedError);
     }
@@ -169,6 +219,28 @@ export class StellarWallet extends BaseWallet {
         return Promise.resolve(base.toHex(tx.hash()));
     }
 
+    /**
+     * Builds and signs a Stellar transaction (XDR envelope), returning a base64-encoded XDR string.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Stellar StrKey-encoded secret seed (starts with 'S', 56 chars, base32 + CRC-16)
+     * @param param.data - Transaction parameters conforming to StellarTxParam
+     * @param param.data.type - Operation type: 'transfer' (payment) or 'changeTrust' (trust line)
+     * @param param.data.source - G-address of the source account
+     * @param param.data.sequence - Current account sequence number as a string; the built transaction uses sequence + 1
+     * @param param.data.fee - Transaction fee in stroops as a string (e.g. '100' = 100 stroops = 0.00001 XLM)
+     * @param param.data.decimals - REQUIRED decimal places used to convert raw integer amounts (pass 7 for XLM)
+     * @param param.data.networkPassphrase - Stellar network passphrase, e.g. 'Public Global Stellar Network ; September 2015'
+     * @param param.data.toAddress - Recipient G-address or M-address (required for type='transfer')
+     * @param param.data.amount - XLM amount as a raw integer string in stroops (e.g. '10000000' = 1 XLM); used when no asset is specified
+     * @param param.data.asset - Non-XLM asset descriptor; amount is in the asset's raw integer units
+     * @param param.data.asset.assetName - Asset code (e.g. 'USDC', 'USD')
+     * @param param.data.asset.issuer - G-address of the asset issuer
+     * @param param.data.asset.amount - Asset amount as a raw integer string; also used as the trust line limit for type='changeTrust'
+     * @param param.data.memo - Optional text memo (UTF-8, max 28 bytes)
+     * @param param.data.timebounds - Optional validity window; defaults to {minTime:0, maxTime:0} (no restriction)
+     * @returns Base64-encoded XDR transaction envelope string
+     */
     async signTransaction(param: SignTxParams): Promise<any> {
         try {
             const txParam = param.data as StellarTxParam;
@@ -263,6 +335,15 @@ export class StellarWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Signs an arbitrary message with the Ed25519 private key and returns a hex-encoded 64-byte signature.
+     *
+     * @param params - Signing parameters (SignCommonMsgParams)
+     * @param params.privateKey - Stellar StrKey-encoded secret seed (starts with 'S', 56 chars, base32 + CRC-16)
+     * @param params.message - Message to sign; may be a string or object (serialized before signing)
+     * @param params.signType - Optional signing algorithm override; defaults to SignType.ED25519
+     * @returns Hex-encoded Ed25519 signature (128 hex chars = 64 bytes)
+     */
     async signCommonMsg(params: SignCommonMsgParams): Promise<any> {
         let k = Keypair.fromSecret(params.privateKey);
         return super.signCommonMsg({
@@ -273,6 +354,13 @@ export class StellarWallet extends BaseWallet {
         });
     }
 
+    /**
+     * Validates a Stellar address, accepting both regular G-addresses and muxed M-addresses.
+     *
+     * @param param - Validation parameters
+     * @param param.address - Stellar address string to validate (G-address or M-address)
+     * @returns Object with shape {isValid: boolean, address: string}; isValid is true if the address decodes as a valid Ed25519 public key or muxed account
+     */
     validAddress(param: ValidAddressParams): Promise<any> {
         let isValid: boolean;
         try {

@@ -1,6 +1,6 @@
 {
   "name": "@okxweb3/coin-cosmos",
-  "version": "2.4.10",
+  "version": "2.4.16",
   "description": "A Cosmos SDK for building Web3 wallets and applications.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -41,7 +41,7 @@
   "dependencies": {
     "@cosmjs/encoding": "0.32.4",
     "@cosmjs/math": "0.32.4",
-    "@okxweb3/crypto-lib": "2.0.6",
-    "@okxweb3/coin-base": "^2.0.7"
+    "@okxweb3/crypto-lib": "2.1.0",
+    "@okxweb3/coin-base": "^2.1.2"
   }
 }

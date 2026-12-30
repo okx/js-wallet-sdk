@@ -4,7 +4,6 @@ import { Network } from "../utils/apiEndpoints";
 import { OrderBy, TokenStandard } from "./indexer";
 
 export * from "./indexer";
-export { CallArgument } from "@aptos-labs/script-composer-pack";
 
 
 export enum MimeType {

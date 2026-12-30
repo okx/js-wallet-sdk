@@ -99,4 +99,23 @@ KeyPair.prototype.getPublic = function getPublic(enc) {
   return utils.encode(this.pubBytes(), enc);
 };
 
+// getSecret() above is the explicit, intentional accessor for the raw seed. The
+// methods below ensure the seed is never dumped implicitly by logging the object
+// (util.inspect / console.log), which is the accidental-disclosure vector.
+KeyPair.prototype.inspect = function inspect() {
+  return '<EDDSA KeyPair secret: <redacted> pub: ' +
+         (this._pubBytes || this._pub ? '<set>' : 'null') + ' >';
+};
+
+KeyPair.prototype[Symbol.for('nodejs.util.inspect.custom')] = function() {
+  return this.inspect();
+};
+
+// Guard JSON.stringify as well, which the inspect hooks do not cover. Today stringifying
+// this object happens to throw on a circular reference, but that is incidental protection
+// and would disappear the moment the object graph changes.
+KeyPair.prototype.toJSON = function toJSON() {
+  return '<EDDSA KeyPair redacted>';
+};
+
 module.exports = KeyPair;

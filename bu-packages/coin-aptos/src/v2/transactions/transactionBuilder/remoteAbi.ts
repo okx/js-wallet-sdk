@@ -35,8 +35,6 @@ import {
     throwTypeMismatch,
 } from "./helpers";
 import {MoveFunction, MoveModuleBytecode} from "../../types";
-import {CallArgument} from "@aptos-labs/script-composer-pack";
-
 declare const TextEncoder: any;
 
 
@@ -150,31 +148,6 @@ export async function fetchEntryFunctionAbi(
     };
 }
 
-/**
- * Converts a entry function argument into CallArgument, if necessary.
- * This function checks the provided argument against the expected parameter type and converts it accordingly.
- *
- * @param functionName - The name of the function for which the argument is being converted.
- * @param functionAbi - The ABI (Application Binary Interface) of the function, which defines its parameters.
- * @param argument - The argument to be converted, which can be of various types. If the argument is already
- *                   CallArgument returned from TransactionComposer it would be returned immediately.
- * @param position - The index of the argument in the function's parameter list.
- * @param genericTypeParams - An array of type tags for any generic type parameters.
- */
-export function convertCallArgument(
-    argument: CallArgument | EntryFunctionArgumentTypes | SimpleEntryFunctionArgumentTypes,
-    functionName: string,
-    functionAbi: FunctionABI,
-    position: number,
-    genericTypeParams: Array<TypeTag>,
-): CallArgument {
-    if (argument instanceof CallArgument) {
-        return argument;
-    }
-    return CallArgument.newBytes(
-        convertArgument(functionName, functionAbi, argument, position, genericTypeParams).bcsToBytes(),
-    );
-}
 /**
  * Converts a non-BCS encoded argument into BCS encoded, if necessary
  * @param functionName

@@ -167,7 +167,11 @@ export const getExecuteCalldata = (calls: Call[], cairoVersion: CairoVersion = '
   if (cairoVersion === '1') {
     return fromCallsToExecuteCalldata_cairo1(calls);
   }
-  return fromCallsToExecuteCalldata(calls);
+  if (cairoVersion === '0') {
+    return fromCallsToExecuteCalldata(calls);
+  }
+  // Fail closed: an unknown runtime value must never silently fall back to Cairo0.
+  throw new Error(`unsupported cairo version: ${String(cairoVersion)}`);
 };
 
 /**

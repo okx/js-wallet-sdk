@@ -37,7 +37,7 @@ export abstract class SignerWithProvider implements Signer {
     /**
      * Sign a message using the keypair, with the `PersonalMessage` intent.
      */
-    async signMessage(input: { message: Uint8Array }): Promise<string> {
+    async  signMessage(input: { message: Uint8Array }): Promise<string> {
         let r = bcs.ser('vector<u8>', input.message).toBytes();
         const signature = await this.signData(
             messageWithIntent(IntentScope.PersonalMessage, r),

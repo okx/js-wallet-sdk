@@ -57,14 +57,45 @@ EDDSA.prototype.sign = function sign(message, secret) {
 * @returns {Boolean} - true if public key matches sig of message
 */
 EDDSA.prototype.verify = function verify(message, sig, pub) {
-  message = parseBytes(message);
-  sig = this.makeSignature(sig);
-  var key = this.keyFromPublic(pub);
-  var h = this.hashInt(sig.Rencoded(), key.pubBytes(), message);
-  var SG = this.g.mul(sig.S());
-  var RplusAh = sig.R().add(key.pub().mul(h));
-  return RplusAh.eq(SG);
+  // Exact encoding widths and canonical S are common Ed25519 constraints.
+  // Retain the existing verification equation and point policy: chain-specific
+  // subgroup/ZIP215 changes require separate consumer compatibility evidence.
+  try {
+    message = parseBytes(message);
+    if (ArrayBuffer.isView(sig)) sig = Array.from(sig);
+    if (typeof sig === 'string') sig = parseBytes(sig);
+    if (Array.isArray(sig) && sig.length !== 2 * this.encodingLength) return false;
+    sig = this.makeSignature(sig);
+    var key = this.keyFromPublic(pub);
+    var Rbytes = sig.Rencoded();
+    var Sbytes = sig.Sencoded();
+    var Abytes = key.pubBytes();
+    if (!validBytes(Rbytes, this.encodingLength) ||
+        !validBytes(Sbytes, this.encodingLength) ||
+        !validBytes(Abytes, this.encodingLength)) return false;
+    var S = sig.S();
+    if (S.isNeg() || S.gte(this.curve.n) || !S.eq(this.decodeInt(Sbytes))) return false;
+    // Decode from the actual hashed bytes rather than trusting mutable cached
+    // point fields on a caller-supplied Signature or KeyPair object.
+    var R = this.decodePoint(Rbytes);
+    var A = this.decodePoint(Abytes);
+    if (!this.curve.validate(R) || !this.curve.validate(A)) return false;
+    var h = this.hashInt(Rbytes, Abytes, message);
+    return R.add(A.mul(h)).eq(this.g.mul(S));
+  } catch (err) {
+    // Malformed signature or public-key encodings can throw during decoding.
+    // Reject them with false to preserve the boolean verification contract.
+    return false;
+  }
 };
+
+function validBytes(bytes, length) {
+  if (!bytes || bytes.length !== length) return false;
+  for (var byte of bytes) {
+    if (!Number.isInteger(byte) || byte < 0 || byte > 255) return false;
+  }
+  return true;
+}
 
 EDDSA.prototype.hashInt = function hashInt() {
   var hash = this.hash();

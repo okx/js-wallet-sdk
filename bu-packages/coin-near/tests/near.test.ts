@@ -596,6 +596,43 @@ describe('near', () => {
         );
     });
 
+    test('signTransaction accepts equivalent base58 and hex private keys', async () => {
+        const wallet = new NearWallet();
+        const encodedPrivateKey =
+            'ed25519:4yNHZKYxR4bk76CZ3MFQxpMeavbPTJVuGNrPZSBp5nzZTc64w35xmrGggbTWLHM1sUJCN5moESgsZKbDVDCj1234';
+        const privateKeyBytes = base.fromBase58(
+            encodedPrivateKey.split(':')[1]
+        );
+        const seedHex = base.toHex(privateKeyBytes.slice(0, 32));
+        const fullHex = base.toHex(privateKeyBytes);
+        const sign = (privateKey: string) =>
+            wallet.signTransaction({
+                privateKey,
+                data: {
+                    blockHash:
+                        'EekjoegUYx2iibbWDuUSQENYCvUGkxj2Et1hTonbwBuN',
+                    type: NearTypes.TransferNear,
+                    nonce: '1',
+                    receiverId: 'wrap.testnet',
+                    amount: '1000000000000000000',
+                },
+            });
+
+        const expected = await sign(encodedPrivateKey);
+        const equivalentPrivateKeys = [
+            seedHex,
+            `0x${seedHex}`,
+            `0X${seedHex}`,
+            fullHex,
+            `0x${fullHex}`,
+            `0X${fullHex}`,
+        ];
+
+        for (const privateKey of equivalentPrivateKeys) {
+            await expect(sign(privateKey)).resolves.toBe(expected);
+        }
+    });
+
     test('wallet-TransferOthersNear', async () => {
         let wallet = new NearWallet();
         let param: SignTxParams = {

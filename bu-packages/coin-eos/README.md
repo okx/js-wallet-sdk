@@ -1,137 +1,65 @@
 # @okxweb3/coin-eos
-EOS SDK is used to interact with the EOS blockchain, it contains various functions can be used to web3 wallet.
-The SDK not only support EOS, it also supports WAX.
 
-## Getting Started
-**Installing EOS SDK**
-```shell
-npm install @okxweb3/coin-eos 
+EOS/WAX key, action serialization and signing utilities.
+
+## Position and public entry
+
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
+
+Current source manifest: `@okxweb3/coin-eos` `2.4.15`; JavaScript entry `./dist/index.js` and declarations `./dist/index.d.ts`. Direct workspace dependencies: `@okxweb3/coin-base`. `@okxweb3/crypto-lib`, where declared, is an external dependency, not a local source package.
+
+The public entry exposes `EosWallet` through its exports. Start at [wallet implementation](src/EosWallet.ts) for the selected method, then follow its types and helper imports. Other public low-level exports have separate contracts; a protocol feature or dependency does not automatically become a wallet capability.
+
+## API and conventions
+
+| Topic | Current contract |
+| --- | --- |
+| Keys / addresses | K1 private keys use legacy WIF-like or supported typed encoding. Public keys are EOS legacy strings. getNewAddress returns an empty address and a publicKey: account names are not derived from private keys. |
+| Derivation | `m/44'/194'/0'/0/{index}; WaxWallet uses 14001`; use `getDerivedPath({ index })`, then `getDerivedPrivateKey({ mnemonic, hdPath })` in an appropriate secret-handling context |
+| Units / context | Wallet amount formatting takes integer base-unit quantities and precision/symbol: EOS defaults to 4 decimals, WAX to 8. Helpers convert through Number, so avoid unsafe magnitudes. |
+| Result | Transfer/create-account helpers produce packed transaction data; serialized signing returns signatures and serializedTransaction. Inspect the helper result before transport. |
+
+### Capabilities and caller inputs
+
+| Task | Entry / context |
+| --- | --- |
+| EOS / WAX | EosWallet and WaxWallet; WaxWallet overrides coin type and amount defaults |
+| Transfer | SDK type 0 / ordinary branch; from/to account names, amount, optional symbol/precision/contract, memo and common block context |
+| Create account | SDK type 1; creator/newAccount/pubKey, RAM and delegation data plus common context |
+| Serialized signing | SDK type 2; chainId, serializedTransaction and requiredKeys; returns signatures plus serializedTransaction |
+| Hash | calcTxHash accepts packed transaction object or its JSON string |
+
+### Constraints
+
+Caller supplies account names, permissions, chainId, reference block ID/number/timestamp and expiry. Key creation does not create an account on-chain. Low-level R1/WA types do not establish that EosWallet implements every signing algorithm.
+
+Wallet methods use shared parameter envelopes but chain-specific `data`. Read the method before invoking message, MPC or hardware paths: inherited `BaseWallet` placeholders can reject `NotImplementedError`. Validation objects contain `isValid` and are not bare booleans; inspect the exact method result. Rejections may be string constants or errors. Broadcast and chain acceptance must be confirmed separately from producing signing material.
+
+## Minimal use
+
+This Node.js consuming-project example checks a caller-supplied address only. Set `WALLET_ADDRESS` to an address in this package's supported format/network. The intended manifest package/version must already be resolvable; installation availability and browser compatibility are not verified here. It does not create keys, sign or broadcast.
+
+```javascript
+const { EosWallet } = require('@okxweb3/coin-eos');
+
+async function main() {
+  const address = process.env.WALLET_ADDRESS;
+  if (!address) throw new Error('WALLET_ADDRESS is required');
+  const wallet = new EosWallet();
+  const result = await wallet.validAddress({ address });
+  console.log('Address valid:', result.isValid);
+}
+main().catch(() => { console.error('Address validation failed'); process.exitCode = 1; });
 ```
 
-## Using EOS SDK
-### Supported Functions
+For a signing integration, caller-supplied keys, current chain context and type-specific fields in the table above are required. The validation example is not a complete transaction workflow. Do not hardcode secrets or log private-key validation results. Use integer-safe amounts and distinguish binary bytes, encoded strings and message payloads.
 
-```typescript
-- getRandomPrivateKey
-- getDerivedPrivateKey
-- getNewAddress
-- validAddress
-- signTransaction
-- calcTxHash
-```
+## Source and validation navigation
 
-### Get Private Key
-get random private key
+[Wallet and parameter types](src/EosWallet.ts) · [Public entry](src/index.ts) · [Tests](tests) · [Chain specification](EOS.md) · [Knowledge pages](../../context-kg/business/chains/eos) · [Development context](../../CLAUDE.md)
 
-```typescript
-import { WaxWallet } from "@okxweb3/coin-eos";
+Use the specification for protocol context, then verify the selected API in source and existing tests. Static reading of tests proves that cases exist, not that they pass. From this package directory, existing `npm run build` runs its TypeScript build and `npm test` runs Jest. Installed dependencies and built workspace dependency outputs are prerequisites. Commands and examples were statically inspected only: no installation, build, test or example execution was performed in this documentation round.
 
-let wallet = new WaxWallet()
-let privateKey = await wallet.getRandomPrivateKey();
-```
+## License and unresolved context
 
-get derived private key
-```typescript
-import { WaxWallet } from "@okxweb3/coin-eos";
-
-let wallet = new WaxWallet()
-let mnemonic = "stool trumpet fame umbrella bench provide battle toward story fruit lock view";
-let params = {
-    mnemonic: mnemonic,
-    hdPath: "m/44'/14001'/0'/0/0"
-};
-let privateKey = await wallet.getDerivedPrivateKey(params);
-```
-
-### Get New Address
-get new address by private key
-```typescript
-import { WaxWallet } from "@okxweb3/coin-eos";
-
-let wallet = new WaxWallet()
-let params = {
-    privateKey: "5KXHUFNZGMsNEFzzrCis1RJdtg5wjL941a1vAwAjmgHEektrZBj",
-};
-let address = await wallet.getNewAddress(params);
-```
-
-### Sign Transaction
-create account
-```typescript
-import { WaxWallet } from "@okxweb3/coin-eos";
-
-let wallet = new WaxWallet()
-const txParams = {
-    privateKey: "5KXHUFNZGMsNEFzzrCis1RJdtg5wjL941a1vAwAjmgHEektrZBj",
-    data: {
-        type: 1, // create account
-        creator: 'account1',
-        newAccount: 'account2',
-        pubKey: 'EOS6BwnQcbjLG2eKxjWTzFHkFvmRqo89SBwLa6fRDBoV7zvrS5JhV',
-        buyRam: {
-            payer: account1,
-            receiver: account2,
-            quantity: 100000000,
-        },
-        delegate: {
-            from: 'account1',
-            receiver: 'account2',
-            stakeNet: 100000000,
-            stakeCPU: 100000000,
-            transfer: false,
-        },
-        common: {
-            chainId: "f16b1833c747c43682f4386fca9cbb327929334a762755ebec17f6f23c9b8a12",
-            compression: true,
-            refBlockNumber: 161086853,
-            refBlockId: "0999fd853cc7e589c975e2555f4245de6bdf6ca5c9edba265ca2d599139b04c4",
-            refBlockTimestamp: "2022-06-28T13:40:34.000",
-            expireSeconds: 600,
-        },
-    },
-};
-const tx = await wallet.signTransaction(txParams);
-```
-
-transfer token
-```typescript
-import { WaxWallet } from "@okxweb3/coin-eos";
-
-let wallet = new WaxWallet()
-const txParams = {
-    privateKey: "5KXHUFNZGMsNEFzzrCis1RJdtg5wjL941a1vAwAjmgHEektrZBj",
-    data: {
-        type: 0,
-        from: "zhangqi12345",
-        to: "zhangqi11111",
-        amount: 500000000,
-        precision: 8,
-        symbol: "WAX",
-        memo: "",
-        common: {
-            chainId: "f16b1833c747c43682f4386fca9cbb327929334a762755ebec17f6f23c9b8a12",
-            compression: true,
-            refBlockNumber: 228018259,
-            refBlockId: "0d9748537bf819372d2d8ea7776b8cbba8ec3ac05224b53183aa736603ef149f",
-            refBlockTimestamp: "2023-07-21T00:07:12.500",
-            expireSeconds: 600
-        },
-    },
-};
-const tx = await wallet.signTransaction(txParams);
-```
-
-calc tx hash
-```typescript
-import { WaxWallet } from "@okxweb3/coin-eos";
-
-let wallet = new WaxWallet()
-const calcTxHashParams = {
-    data: `{"signatures":["SIG_K1_JwRt4jC3VNUyuaQ968a1djvWciSSuK4yaEHxYphXmrSBjVgXZHk2GYPtpCdN91kikatp4dmEG3Rg3WutxF18xeuYPFpfsc"],"compression":true,"packed_context_free_data":"78DA030000000001","packed_trx":"78DAEB3CB73325D84357B76F39031030322C6B32617E65100A6487EBDA9C3DCB187042E060A499EF6F90EC8AB746468A300101270E8844EA5959902447B86304031800006F59189C"}`,
-};
-
-const txId = await wallet.calcTxHash(calcTxHashParams);
-```
-
-## License: MIT
-
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); retain any package-specific license files and dependency notices. Historical README license labels are not resolved by this rewrite. Other documents may retain old package names, APIs or protocol-level claims; source wins when they conflict, and non-README corrections are separate work.

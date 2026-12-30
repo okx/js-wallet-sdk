@@ -101,8 +101,10 @@ export function concatBytes(...arrs: Uint8Array[]): Uint8Array {
   return r;
 }
 
+// WARNING: NOT constant-time. This short-circuits on the first differing byte and must
+// only be used to compare PUBLIC values. For any secret-dependent comparison (MAC, shared
+// secret, key-derived value) use the constant-time `byteEqual` in signutil/timing.ts.
 export function equalBytes(b1: Uint8Array, b2: Uint8Array) {
-  // We don't care about timing attacks here
   if (b1.length !== b2.length) return false;
   for (let i = 0; i < b1.length; i++) if (b1[i] !== b2[i]) return false;
   return true;

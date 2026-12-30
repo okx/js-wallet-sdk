@@ -177,7 +177,7 @@ describe('BIP32 Module Tests', () => {
       const hash = require('crypto').createHash('sha256').update(message).digest()
       const invalidSignature = Buffer.from('0'.repeat(128), 'hex')
       const isValid = bip32.verify(hash, invalidSignature)
-      expect(isValid).toBe(3) // 3 indicates invalid signature (s out of range or r/s zero)
+      expect(isValid).toBe(false)
     })
   })
 

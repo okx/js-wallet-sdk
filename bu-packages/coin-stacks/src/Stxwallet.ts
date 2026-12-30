@@ -153,10 +153,25 @@ export type signTransactionResult = {
 };
 
 export class StxWallet extends BaseWallet {
+    /**
+     * Returns the BIP44 HD derivation path for Stacks at the given account index.
+     *
+     * @param param - Derivation path parameters
+     * @param param.index - Account index (0-based); required
+     * @returns BIP44 path string, e.g. "m/44'/5757'/0'/0/0"
+     */
     async getDerivedPath(param: GetDerivedPathParam): Promise<any> {
         return `m/44'/5757'/0'/0/${param.index}`;
     }
 
+    /**
+     * Derives a compressed secp256k1 private key from a BIP39 mnemonic and HD path.
+     *
+     * @param param - Key derivation parameters
+     * @param param.mnemonic - BIP39 mnemonic phrase used as the seed source; required
+     * @param param.hdPath - BIP44 HD path string (e.g. "m/44'/5757'/0'/0/0"); required
+     * @returns Hex-encoded 33-byte compressed private key with `'01'` suffix appended (66 hex chars total)
+     */
     getDerivedPrivateKey(param: DerivePriKeyParams): Promise<any> {
         return bip39
             .mnemonicToSeedV2(param.mnemonic)
@@ -172,6 +187,11 @@ export class StxWallet extends BaseWallet {
             });
     }
 
+    /**
+     * Generates a random valid secp256k1 private key suitable for use with Stacks.
+     *
+     * @returns Hex-encoded 33-byte compressed private key with `'01'` suffix appended (66 hex chars total)
+     */
     getRandomPrivateKey(): Promise<any> {
         try {
             while (true) {
@@ -184,6 +204,14 @@ export class StxWallet extends BaseWallet {
         return Promise.reject(GenPrivateKeyError);
     }
 
+    /**
+     * Derives a Stacks address and compressed public key from a secp256k1 private key.
+     *
+     * @param param - Address generation parameters
+     * @param param.privateKey - Hex-encoded private key with optional `'01'` compressed suffix or `0x` prefix; required
+     * @param param.version - Optional network version; pass `'Testnet'` to generate a testnet address, otherwise mainnet is used
+     * @returns `{ address: string, publicKey: string }` — the Stacks address (SP… mainnet or ST… testnet) and the 33-byte compressed public key as hex
+     */
     getNewAddress(param: NewAddressParams): Promise<any> {
         try {
             let key = param.privateKey.toLowerCase().startsWith('0x')
@@ -218,6 +246,13 @@ export class StxWallet extends BaseWallet {
         return true;
     }
 
+    /**
+     * Validates that a private key is a well-formed secp256k1 key accepted by Stacks.
+     *
+     * @param param - Validation parameters
+     * @param param.privateKey - Hex-encoded private key to validate; `0x` prefix and `'01'` suffix are both accepted
+     * @returns `{ isValid: boolean, privateKey: string }` — validation result and the original private key string
+     */
     async validPrivateKey(param: ValidPrivateKeyParams): Promise<any> {
         let isValid;
         try {
@@ -232,6 +267,22 @@ export class StxWallet extends BaseWallet {
         return Promise.resolve(data);
     }
 
+    /**
+     * Signs a Stacks transaction of any supported type and returns the transaction ID and
+     * serialized hex string.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded secp256k1 private key, optionally with `'01'` compressed
+     *   suffix (66-char) or without it (64-char); `0x` prefix is accepted and stripped automatically
+     * @param param.data - Transaction descriptor with `type` and `data` fields
+     * @param param.data.type - One of `'transfer'` | `'tokenTransfer'` | `'allowContractCaller'` |
+     *   `'delegateStx'` | `'revokeDelegateStx'` | `'contractCall'` | `'deployContract'`
+     * @param param.data.data - Type-specific payload object; for `'transfer'` this is `StxTransfer`
+     *   with fields `to` (SP… mainnet address), `amount` (microSTX), `memo`, `nonce`, `fee`
+     *   (microSTX), and optional `anchorMode` (1=on-chain, 2=off-chain, 3=any)
+     * @returns `{ txId: string, txSerializedHexString: string }` — the transaction hash and the
+     *   fully-signed serialized transaction as a lowercase hex string
+     */
     async signTransaction(param: SignTxParams): Promise<any> {
         try {
             if (!param.privateKey) {
@@ -386,6 +437,18 @@ export class StxWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Signs an arbitrary message (e.g. a JSON wallet-ID object) with the secp256k1 private key
+     * using the common cross-chain signing format defined in `@okxweb3/coin-base`.
+     *
+     * @param params - Signing parameters (`SignCommonMsgParams`)
+     * @param params.privateKey - Hex-encoded secp256k1 private key with optional `'01'` compressed
+     *   suffix (66-char) or without it (64-char); `0x` prefix is accepted and stripped. The `'01'`
+     *   suffix is removed before the raw 32-byte key material is passed to the secp256k1 signer.
+     * @param params.message - The message to sign; may be a string or any JSON-serializable value
+     * @param params.version - Optional signing-format version (forwarded to base implementation)
+     * @returns A promise that resolves to the signed message string in the base common-msg format
+     */
     async signCommonMsg(params: SignCommonMsgParams): Promise<any> {
         let key = params.privateKey.toLowerCase().startsWith('0x')
             ? params.privateKey.substring(2)
@@ -403,6 +466,23 @@ export class StxWallet extends BaseWallet {
         });
     }
 
+    /**
+     * Signs a plain message or SIP-018 structured-data message and returns the RSV signature and
+     * the signer's compressed public key.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded secp256k1 private key with optional `'01'` compressed
+     *   suffix or `0x` prefix (both stripped automatically); must be a valid 32-byte key
+     * @param param.data - Message descriptor with a `type` discriminant field
+     * @param param.data.type - Either `'signMessage'` (plain text, hashed with SHA-512/256 + Stacks
+     *   prefix via `hashMessage`) or `'signStructuredData'` (SIP-018 Clarity domain + message)
+     * @param param.data.message - For `'signMessage'`: the plain string to sign.
+     *   For `'signStructuredData'`: a `ClarityValue` representing the message payload
+     * @param param.data.domain - For `'signStructuredData'` only: a `ClarityValue` tuple describing
+     *   the contract domain (name, version, chain-id) per SIP-018
+     * @returns `{ signature: string, publicKey: string }` — the 65-byte RSV signature as a hex
+     *   string and the compressed secp256k1 public key as a 33-byte hex string
+     */
     async signMessage(param: SignTxParams): Promise<any> {
         if (!param.privateKey) {
             return Promise.reject(`${InvalidPrivateKeyError}: cannot be empty`);
@@ -449,6 +529,16 @@ export class StxWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Verifies a Stacks RSV message signature against a public key.
+     *
+     * @param param - Verification parameters
+     * @param param.signature - The 65-byte RSV signature as a hex string to verify
+     * @param param.data - Message descriptor containing the original message and signer public key
+     * @param param.data.message - The original plain-text message that was signed
+     * @param param.data.publicKey - The compressed secp256k1 public key (33-byte hex) of the expected signer; required
+     * @returns `true` if the signature is valid for the given message and public key, `false` otherwise
+     */
     async verifyMessage(param: VerifyMessageParams): Promise<any> {
         try {
             const d = param.data as TypedMessage;
@@ -466,6 +556,13 @@ export class StxWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Validates that an address is a well-formed Stacks mainnet address.
+     *
+     * @param param - Validation parameters
+     * @param param.address - The Stacks address string to validate; only mainnet addresses with `SP` or `SM` prefix are accepted
+     * @returns `{ isValid: boolean, address: string }` — validation result and the original address string
+     */
     validAddress(param: ValidAddressParams): Promise<any> {
         // Only accept mainnet addresses (SP and SM prefixes)
         const isMainnetAddress =

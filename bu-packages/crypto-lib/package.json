@@ -1,6 +1,6 @@
 {
   "name": "@okxweb3/crypto-lib",
-  "version": "2.0.6",
+  "version": "2.1.0",
   "description": "A base package for @okxweb3/coin-*",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -9,7 +9,6 @@
     "build:main": "tsc -p tsconfig.json",
     "clean": "rimraf dist tsconfig.tsbuildinfo",
     "prepublishOnly": "node ../../scripts/dep-version-check.js",
-    "postinstall": "patch-package",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
@@ -35,15 +34,15 @@
   "author": "okx",
   "license": "MIT OR MPL 2.0",
   "files": [
-    "dist",
-    "patches"
+    "dist"
   ],
   "devDependencies": {
     "@types/bn.js": "^4.11.6",
     "@types/create-hash": "1.2.2",
     "@types/create-hmac": "1.1.0",
     "@types/randombytes": "2.0.0",
-    "patch-package": "^8.0.0"
+    "patch-package": "^8.0.0",
+    "@noble/curves": "1.9.4"
   },
   "dependencies": {
     "@metamask/key-tree": "10.1.1",
@@ -52,7 +51,6 @@
     "@noble/secp256k1": "1.7.1",
     "@scure/base": "1.2.6",
     "@scure/bip32": "1.7.0",
-    "asmcrypto.js": "2.3.2",
     "bignumber.js": "9.1.2",
     "bn.js": "4.12.3",
     "brorand": "1.1.0",
@@ -62,7 +60,6 @@
     "long": "5.2.4",
     "minimalistic-assert": "1.0.1",
     "minimalistic-crypto-utils": "1.0.1",
-    "protobufjs": "7.5.5",
     "randombytes": "2.1.0",
     "typeforce": "1.18.0",
     "wif": "2.0.6"

@@ -4,10 +4,11 @@
 import { normalizeSuiAddress, TypeTag } from '../../types';
 
 const VECTOR_REGEX = /^vector<(.+)>$/;
-const STRUCT_REGEX = /^([^:]+)::([^:]+)::([^<]+)(<(.+)>)?/;
+const STRUCT_REGEX = /^((?:0x)?[a-f\d]{1,64})::([a-z_]\w*)::([a-z_]\w*)(<(.+)>)?$/i;
 
 export class TypeTagSerializer {
-  static parseFromStr(str: string, normalizeAddress = false): TypeTag {
+  static parseFromStr(type: string, normalizeAddress = false): TypeTag {
+    const str = type.trim();
     if (str === 'address') {
       return { address: null };
     } else if (str === 'bool') {

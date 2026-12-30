@@ -4,6 +4,7 @@ import BN from "bn.js";
 import {mnemonicToSeedV2} from "../bip39";
 import * as nobleEd25519 from "@noble/ed25519";
 import { sha512 } from "@noble/hashes/sha512";
+import { byteEqual } from "./timing";
 
 // enable synchronous signing by providing sha512Sync implementation
 nobleEd25519.utils.sha512Sync = (...m: Uint8Array[]) => sha512(nobleEd25519.utils.concatBytes(...m));
@@ -38,27 +39,10 @@ export function publicKeyCreate(secretKey: Uint8Array | Buffer): Uint8Array {
     }
     const key = ed25519.keyFromSecret(Array.from(pk));
     let pubKey = key.getPublic();
-    if (secretKey.length == 64 && !areUint8ArraysEqual(secretKey.slice(32,64), pubKey)){
+    if (secretKey.length == 64 && !byteEqual(Uint8Array.from(secretKey.slice(32,64)), Uint8Array.from(pubKey))){
         throw new Error("invalid public key")
     }
     return Uint8Array.from(pubKey)
-}
-
-function areUint8ArraysEqual(arr1: Uint8Array, arr2: Uint8Array): boolean {
-    // Check if lengths are equal
-    if (arr1.length !== arr2.length) {
-        return false;
-    }
-
-    // Compare byte by byte
-    for (let i = 0; i < arr1.length; i++) {
-        if (arr1[i] !== arr2[i]) {
-            return false;
-        }
-    }
-
-    // If all bytes are equal, return true
-    return true;
 }
 
 export function publicKeyVerify(pubkey: Uint8Array | Buffer) {

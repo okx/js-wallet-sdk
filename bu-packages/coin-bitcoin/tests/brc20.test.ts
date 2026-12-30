@@ -147,7 +147,7 @@ describe('brc20 test', () => {
 
         const txs: InscribeTxs = inscribe(network, request);
         console.log(txs);
-        expect(txs.commitTxFee).toEqual(1241);
+        expect(txs.commitTxFee).toEqual(1242);
     });
 
     test('inscribe', async () => {

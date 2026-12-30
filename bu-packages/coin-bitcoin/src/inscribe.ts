@@ -151,7 +151,7 @@ export class InscriptionTool {
             txWitness.push(emptySignature);
             txWitness.push(inscriptionTxCtxData.inscriptionScript);
             txWitness.push(emptyControlBlockWitness);
-            const fee = Math.floor(
+            const fee = Math.ceil(
                 (tx.byteLength() +
                     Math.floor((vectorSize(txWitness) + 2 + 3) / 4)) *
                     revealFeeRate
@@ -223,7 +223,7 @@ export class InscriptionTool {
             commitTxPrevOutputList.map((a) => a.address),
             network
         );
-        const fee = Math.floor(vsize * commitFeeRate);
+        const fee = Math.ceil(vsize * commitFeeRate);
         const changeAmount =
             totalSenderAmount - totalRevealPrevOutputValue - fee;
         if (changeAmount >= minChangeValue) {
@@ -239,7 +239,7 @@ export class InscriptionTool {
                 commitTxPrevOutputList.map((a) => a.address),
                 network
             );
-            const feeWithoutChange = Math.floor(
+            const feeWithoutChange = Math.ceil(
                 vsizeWithoutChange * commitFeeRate
             );
             if (
@@ -550,7 +550,7 @@ export function inscribeForMPCUnsigned(
         txWitness.push(emptySignature);
         txWitness.push(ctx.inscriptionScript);
         txWitness.push(emptyControlBlockWitness);
-        const revealFee = Math.floor(
+        const revealFee = Math.ceil(
             (tx.byteLength() +
                 Math.floor((vectorSize(txWitness) + 2 + 3) / 4)) *
                 request.revealFeeRate
@@ -598,7 +598,7 @@ export function inscribeForMPCUnsigned(
         request.commitTxPrevOutputList.map((a) => a.address),
         network
     );
-    const fee = Math.floor(vsize * request.commitFeeRate);
+    const fee = Math.ceil(vsize * request.commitFeeRate);
     const changeValue = totalCommitInValue - totalRevealInValue - fee;
     if (changeValue >= (request.minChangeValue || defaultMinChangeValue)) {
         commitTx.outs[commitTx.outs.length - 1].value = changeValue;
@@ -610,7 +610,7 @@ export function inscribeForMPCUnsigned(
             request.commitTxPrevOutputList.map((a) => a.address),
             network
         );
-        const feeWithoutChange = Math.floor(
+        const feeWithoutChange = Math.ceil(
             vsizeWithoutChange * request.commitFeeRate
         );
         if (totalCommitInValue - totalRevealInValue - feeWithoutChange < 0) {

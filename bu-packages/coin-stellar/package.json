@@ -1,6 +1,6 @@
 {
   "name": "@okxweb3/coin-stellar",
-  "version": "2.4.9",
+  "version": "2.4.16",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
@@ -43,8 +43,8 @@
   },
   "dependencies": {
     "@babel/preset-flow": "^7.25.7",
-    "@okxweb3/coin-base": "^2.0.7",
-    "@okxweb3/crypto-lib": "2.0.6",
+    "@okxweb3/coin-base": "^2.1.2",
+    "@okxweb3/crypto-lib": "2.1.0",
     "@stellar/js-xdr": "3.1.2",
     "base32.js": "0.1.0",
     "bignumber.js": "9.1.2",

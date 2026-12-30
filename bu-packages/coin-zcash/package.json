@@ -1,0 +1,45 @@
+{
+  "name": "@okxweb3/coin-zcash",
+  "version": "2.4.16",
+  "description": "@okxweb3/coin-zcash is a Zcash SDK for building Web3 wallets and applications. It supports Zcash, enabling private key management, transaction signing, and address generation.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "run-s clean build:main",
+    "build:main": "tsc -p tsconfig.json",
+    "clean": "rimraf dist tsconfig.tsbuildinfo",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage",
+    "test:coverage:watch": "jest --coverage --watch",
+    "test:ci": "jest --ci --coverage --coverageReporters=lcov --coverageReporters=text",
+    "test:debug": "jest --detectOpenHandles --forceExit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/okx/js-wallet-sdk"
+  },
+  "keywords": [
+    "zcash",
+    "wallet",
+    "web3",
+    "crypto",
+    "blockchain",
+    "sdk",
+    "transaction",
+    "signing",
+    "address",
+    "private-key",
+    "mnemonic"
+  ],
+  "author": "okx",
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@okxweb3/coin-base": "^2.1.2",
+    "@okxweb3/coin-bitcoin": "2.4.17",
+    "@okxweb3/crypto-lib": "2.1.0"
+  }
+}

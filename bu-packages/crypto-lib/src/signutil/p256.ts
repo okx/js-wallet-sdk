@@ -1,12 +1,20 @@
 import { SignatureWithRecovery } from './secp256k1';
 import * as elliptic from "../elliptic"
 const ec = new elliptic.ec('p256')
+import { byteEqual } from './timing';
 
 import BN from "bn.js"
 
 export function  sign (message: Buffer, seckey: Buffer | Uint8Array, canonical: boolean = true): SignatureWithRecovery {
-  const sig = ec.sign(Array.from(message), Buffer.from(seckey), { canonical: canonical })
-  return { signature: sig.toBytes(), recovery: sig.recoveryParam }
+  // Operate on a private-key copy so it can be zeroized after use (the caller owns seckey).
+  const skCopy = Buffer.from(seckey)
+  try {
+    const sig = ec.sign(Array.from(message), skCopy, { canonical: canonical })
+    return { signature: sig.toBytes(), recovery: sig.recoveryParam }
+  } finally {
+    // Zeroize the duplicated private-key buffer so it does not linger on the heap.
+    skCopy.fill(0)
+  }
 }
 
 export function verify(message: Buffer | Uint8Array, signature: Buffer | Uint8Array, recovery: number, publicKey: Buffer | Uint8Array): boolean {
@@ -14,10 +22,11 @@ export function verify(message: Buffer | Uint8Array, signature: Buffer | Uint8Ar
   if(r == null) {
     return false;
   }
-  return r.equals(publicKey)
+  return byteEqual(r, Uint8Array.from(publicKey))
 }
 
 export function recover (sig: Buffer | Uint8Array, recid: number, msg32: Buffer | Uint8Array, compress: boolean) {
+  if (sig.length !== 64) return null
   const sigObj = { r: Array.from(sig.slice(0, 32)), s: Array.from(sig.slice(32, 64)) }
 
   const sigr = new BN(sigObj.r)
@@ -80,6 +89,8 @@ export function publicKeyConvert (pubkey: Buffer | Uint8Array, compress: boolean
 }
 
 export function loadCompressedPublicKey (first: number, xbuf: Buffer | Uint8Array): {x: BN, y: BN} | null {
+  if (first !== 0x02 && first !== 0x03) return null
+  if (xbuf.length !== 32) return null
   let x = new BN(Array.from(xbuf))
 
   // overflow
@@ -87,14 +98,19 @@ export function loadCompressedPublicKey (first: number, xbuf: Buffer | Uint8Arra
   const xx = x.toRed(ec.curve.red)
 
   // compute corresponding Y
-  let y = xx.redSqr().redIMul(xx).redIAdd(ec.curve.b).redSqrt()
-  if ((first === 0x03) !== y.isOdd()) y = y.redNeg()
+  let y = xx.redSqr().redIMul(xx).redIAdd(ec.curve.a.redMul(xx)).redIAdd(ec.curve.b).redSqrt()
+  if ((first === 0x03) !== y.fromRed().isOdd()) y = y.redNeg()
 
+  const rhs = xx.redSqr().redIMul(xx).redIAdd(ec.curve.a.redMul(xx)).redIAdd(ec.curve.b)
+  if (!y.redSqr().redISub(rhs).isZero()) return null
   return {x: xx, y: y}
 }
 
 export function loadUncompressedPublicKey (first: number, xbuf: Buffer | Uint8Array, ybuf: Buffer | Uint8Array): {x: BN, y: BN} | null {
+  if (first !== 0x04 && first !== 0x06 && first !== 0x07) return null
+  if (xbuf.length !== 32) return null
   let x = new BN(Array.from(xbuf))
+  if (ybuf.length !== 32) return null
   let y = new BN(Array.from(ybuf))
 
   // overflow
@@ -104,11 +120,11 @@ export function loadUncompressedPublicKey (first: number, xbuf: Buffer | Uint8Ar
   const yy = y.toRed(ec.curve.red)
 
   // is odd flag
-  if ((first === 0x06 || first === 0x07) && yy.isOdd() !== (first === 0x07)) return null
+  if ((first === 0x06 || first === 0x07) && yy.fromRed().isOdd() !== (first === 0x07)) return null
 
-  // x*x*x + b = y*y
+  // P-256: x*x*x + a*x + b = y*y
   const x3 = xx.redSqr().redIMul(xx)
-  if (!yy.redSqr().redISub(x3.redIAdd(ec.curve.b)).isZero()) return null
+  if (!yy.redSqr().redISub(x3.redIAdd(ec.curve.a.redMul(xx)).redIAdd(ec.curve.b)).isZero()) return null
 
   return {x: xx, y: yy}
 }

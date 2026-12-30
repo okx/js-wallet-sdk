@@ -1,414 +1,66 @@
 # @okxweb3/coin-aptos
-Aptos SDK is used to interact with the Aptos blockchain, it contains various functions can be used to web3 wallet.
 
-## Installation
+Ed25519 account and Move transaction construction/signing.
 
-### Npm
+## Position and public entry
 
-To obtain the latest version, simply require the project using npm :
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
 
-```shell
-npm install @okxweb3/coin-aptos
-```
+Current source manifest: `@okxweb3/coin-aptos` `2.4.15`; JavaScript entry `./dist/index.js` and declarations `./dist/index.d.ts`. Direct workspace dependencies: `@okxweb3/coin-base`. `@okxweb3/crypto-lib`, where declared, is an external dependency, not a local source package.
 
-## Usage
+The public entry exposes `AptosWallet` through its exports. Start at [wallet implementation](src/AptosWallet.ts) for the selected method, then follow its types and helper imports. Other public low-level exports have separate contracts; a protocol feature or dependency does not automatically become a wallet capability.
 
-### Generate private key
+## API and conventions
 
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
+| Topic | Current contract |
+| --- | --- |
+| Keys / addresses | 32/64-byte hex keys, commonly 0x-prefixed; address and public key are hex. addressType short changes formatting, but validAddress accepts only its longer regex forms. |
+| Derivation | `m/44'/637'/{index}'/0'/0'`; use `getDerivedPath({ index })`, then `getDerivedPrivateKey({ mnemonic, hdPath })` in an appropriate secret-handling context |
+| Units / context | APT amounts are integer octa strings (10^8 octa per APT). gasUnitPrice is octa per gas unit; maxGasAmount is a gas count. expirationTimestampSecs is a Unix-seconds string. |
+| Result | Legacy transfer paths return BCS hex; some v2/fee-payer branches return authenticators or other intermediate objects. Inspect the selected branch rather than assuming all results are broadcast-ready. |
 
-let wallet = new AptosWallet()
-let key = await wallet.getRandomPrivateKey();
-```
+### Capabilities and caller inputs
 
-### Private key derivation
+| Task | Entry / context |
+| --- | --- |
+| Transfer and legacy Coin operations | `AptosParam.type`: transfer, tokenTransfer, tokenTransferV2, tokenRegister, tokenMint, tokenBurn, migrateToFungibleStore; base sequenceNumber/chainId/gas/expiry plus type-specific data |
+| NFT operations | offerNft, offerNftObject, claimNft and their supported simulation branches; see AptosOfferNFTParam / AptosClaimNFTParam |
+| DApp / script | dapp + AptosCustomParam: object/ABI data, hex payload (2), script payload (3); caller supplies ABI or bytecode and function arguments |
+| Fee payer / multi-agent | withFeePayer / secondarySignerAddresses, signAsFeePayer and signTx branches; assembly and participant roles must match the raw transaction |
+| Simulation / FA | buildSimulateTx, simple_transaction and fungible_asset_transfer families; producing simulation bytes is not executing a simulation |
+| Message / hash | signMessage, signMessageByPayload, calcTxHash, validSignedTransaction; use the selected method's payload, not a guessed transaction object |
 
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
+### Constraints
 
-let wallet = new AptosWallet()
-let mnemonic = "bean mountain minute enemy state always weekend accuse flag wait island tortoise";
-let param = {
-    mnemonic: mnemonic,
-    hdPath: "m/44'/637'/0'/0'/0'"
-};
-let privateKey = await wallet.getDerivedPrivateKey(param);
-```
+Aptos clients are publicly exported. V2 fungible-asset/ABI-dependent construction can use client calls; do not assume every branch is offline. signTransaction rejects an empty privateKey; the former empty-key signing snippets were not valid complete examples. The SDK supports more than one payload family, but that does not imply all protocol transaction/authenticator types are implemented.
 
-### Generate address
+Wallet methods use shared parameter envelopes but chain-specific `data`. Read the method before invoking message, MPC or hardware paths: inherited `BaseWallet` placeholders can reject `NotImplementedError`. Validation objects contain `isValid` and are not bare booleans; inspect the exact method result. Rejections may be string constants or errors. Broadcast and chain acceptance must be confirmed separately from producing signing material.
 
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
+## Minimal use
 
-let wallet = new AptosWallet()
-let params: NewAddressParams = {
-    privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc",
-    addressType: "short",
-};
-let address = await wallet.getNewAddress(params);
-```
+This Node.js consuming-project example checks a caller-supplied address only. Set `WALLET_ADDRESS` to an address in this package's supported format/network. The intended manifest package/version must already be resolvable; installation availability and browser compatibility are not verified here. It does not create keys, sign or broadcast.
 
-### Verify address
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
+```javascript
+const { AptosWallet } = require('@okxweb3/coin-aptos');
 
-let wallet = new AptosWallet()
-let p: ValidAddressParams = {
-    address: "0x8e6d339ff6096080a4d91c291b297d3814ff9daa34e0f5562d4e7d442cafecdc"
-};
-let valid = await wallet.validAddress(p);
-```
-
-### Transfer APTOS
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
-
-let wallet = new AptosWallet()
-const ts = Math.floor(Date.now()/1000) + 3000
-const param: AptosParam =  {
-    type: "transfer",
-    base: {
-        sequenceNumber: 1n,
-        chainId: 32,
-        maxGasAmount: 10000n,
-        gasUnitPrice: 100n,
-        expirationTimestampSecs: BigInt(ts),
-    },
-    data: {
-        recipientAddress: "0x0163f9f9f773f3b0e788559d9efcbe547889500d0891fe024e782c7224defd01",
-        amount: 1000,
-    }
+async function main() {
+  const address = process.env.WALLET_ADDRESS;
+  if (!address) throw new Error('WALLET_ADDRESS is required');
+  const wallet = new AptosWallet();
+  const result = await wallet.validAddress({ address });
+  console.log('Address valid:', result.isValid);
 }
-let signParams: SignTxParams = {
-  privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc",
-  data: param
-};
-let tx =await wallet.signTransaction(signParams);
+main().catch(() => { console.error('Address validation failed'); process.exitCode = 1; });
 ```
 
-### Transfer token-register
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
+For a signing integration, caller-supplied keys, current chain context and type-specific fields in the table above are required. The validation example is not a complete transaction workflow. Do not hardcode secrets or log private-key validation results. Use integer-safe amounts and distinguish binary bytes, encoded strings and message payloads.
 
-let wallet = new AptosWallet()
-  const ts = Math.floor(Date.now()/1000) + 3000
-  const param: AptosParam =  {
-    type: "tokenRegister",
-    base: {
-      sequenceNumber: 4n,
-      chainId: 32,
-      maxGasAmount: 10000n,
-      gasUnitPrice: 100n,
-      expirationTimestampSecs: BigInt(ts),
-    },
-    data: {
-      tyArg: "0x02961adfe972ee3c5ce70472cddd1a69803ad45d712d95e3c65480d44305d975::moon_coin::MoonCoin",
-    }
-  }
-  let signParams: SignTxParams = {
-    privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc",
-    data: param
-  };
-  let tx = await wallet.signTransaction(signParams);
-```
+## Source and validation navigation
 
-### transfer token-transfering
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
+[Wallet and parameter types](src/AptosWallet.ts) · [Public entry](src/index.ts) · [Tests](tests) · [Chain specification](APT.md) · [Knowledge pages](../../context-kg/business/chains/aptos) · [Development context](../../CLAUDE.md)
 
-let wallet = new AptosWallet()
-const ts = Math.floor(Date.now()/1000) + 3000
-const param: AptosParam =  {
-  type: "tokenTransfer",
-  base: {
-    sequenceNumber: 5n,
-    chainId: 32,
-    maxGasAmount: 10000n,
-    gasUnitPrice: 100n,
-    expirationTimestampSecs: BigInt(ts),
-  },
-  data: {
-    tyArg: "0x02961adfe972ee3c5ce70472cddd1a69803ad45d712d95e3c65480d44305d975::moon_coin::MoonCoin",
-    recipientAddress: "0x0163f9f9f773f3b0e788559d9efcbe547889500d0891fe024e782c7224defd01",
-    amount: 1000,
-  }
-}
-let signParams: SignTxParams = {
-  privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc",
-  data: param
-};
-let tx = await wallet.signTransaction(signParams);
-```
+Use the specification for protocol context, then verify the selected API in source and existing tests. Static reading of tests proves that cases exist, not that they pass. From this package directory, existing `npm run build` runs its TypeScript build and `npm test` runs Jest. Installed dependencies and built workspace dependency outputs are prerequisites. Commands and examples were statically inspected only: no installation, build, test or example execution was performed in this documentation round.
 
-### dex contract call
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
+## License and unresolved context
 
-let wallet = new AptosWallet()
-const callData = "{\n    \"function\":\"0x43417434fd869edee76cca2a4d2301e528a1551b1d719b75c350c3c97d15b8b9::scripts::swap\",\n    \"type_arguments\":[\n        \"0x43417434fd869edee76cca2a4d2301e528a1551b1d719b75c350c3c97d15b8b9::coins::USDT\",\n        \"0xb4d7b2466d211c1f4629e8340bb1a9e75e7f8fb38cc145c54c5c9f9d5017a318::coins_extended::USDC\",\n        \"0xb4d7b2466d211c1f4629e8340bb1a9e75e7f8fb38cc145c54c5c9f9d5017a318::lp::LP<0xb4d7b2466d211c1f4629e8340bb1a9e75e7f8fb38cc145c54c5c9f9d5017a318::coins_extended::USDC, 0x43417434fd869edee76cca2a4d2301e528a1551b1d719b75c350c3c97d15b8b9::coins::USDT>\"\n    ],\n    \"arguments\":[\n        \"0xb4d7b2466d211c1f4629e8340bb1a9e75e7f8fb38cc145c54c5c9f9d5017a318\",\n        \"1000000\",\n        \"465087\"\n    ],\n    \"type\":\"entry_function_payload\"\n}"
-const moduleData = "[]"
-const ts = Math.floor(Date.now()/1000) + 3000
-const param: AptosParam =  {
-  type: "dapp",
-  base: {
-    sequenceNumber: "6",
-    chainId: 32,
-    maxGasAmount: "10000",
-    gasUnitPrice: "100",
-    expirationTimestampSecs: ts.toString(),
-  },
-  data: {
-    abi: moduleData,
-    data: callData,
-  }
-}
-let signParams: SignTxParams = {
-  privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc",
-  data: param
-};
-let tx = await wallet.signTransaction(signParams);
-```
-
-### Sign message
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
-
-let wallet = new AptosWallet()
-let param = {
-    privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc", 
-    data: "aptos message"
-}
-let data = await wallet.signMessage(param);
-```
-
-### offerNFT
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
-
-let wallet = new AptosWallet()
-const ts = Math.floor(Date.now()/1000) + 3000
-const param: AptosParam =  {
-  type: "offerNft",
-  base: {
-    sequenceNumber: "6",
-    chainId: 32,
-    maxGasAmount: "10000",
-    gasUnitPrice: "100",
-    expirationTimestampSecs: ts.toString(),
-  },
-  data: {
-    receiver: "0xedc4410aa38b512e3173fcd1e119abb13872d6928dce0842664ad6ada1ccd28",
-    creator: "0xedc4410aa38b512e3173fcd1e119abb13872d6928dce0842664ad6ada1ccd28",
-    collectionName: "collect_test",
-    tokenName: "nft_test",
-    version: "1",
-    amount: "1"
-  }
-}
-let signParams: SignTxParams = {
-  privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc",
-  data: param
-};
-let tx = await wallet.signTransaction(signParams);
-```
-
-### claimNFT
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
-
-let wallet = new AptosWallet()
-const ts = Math.floor(Date.now()/1000) + 3000
-const param: AptosParam =  {
-  type: "claimNft",
-  base: {
-    sequenceNumber: "6",
-    chainId: 32,
-    maxGasAmount: "10000",
-    gasUnitPrice: "100",
-    expirationTimestampSecs: ts.toString(),
-  },
-  data: {
-    sender: "0xedc4410aa38b512e3173fcd1e119abb13872d6928dce0842664ad6ada1ccd28",
-    creator: "0xedc4410aa38b512e3173fcd1e119abb13872d6928dce0842664ad6ada1ccd28",
-    collectionName: "collect_test",
-    tokenName: "nft_test",
-    version: "1"
-  }
-}
-let signParams: SignTxParams = {
-  privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc",
-  data: param
-};
-
-let tx = await wallet.signTransaction(signParams);
-```
-
-### offerNFT_simulate
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
-
-let wallet = new AptosWallet()
-const ts = Math.floor(Date.now()/1000) + 3000
-const param: AptosParam =  {
-  type: "offerNft_simulate",
-  base: {
-    sequenceNumber: "6",
-    chainId: 32,
-    maxGasAmount: "10000",
-    gasUnitPrice: "100",
-    expirationTimestampSecs: ts.toString(),
-  },
-  data: {
-    receiver: "0xedc4410aa38b512e3173fcd1e119abb13872d6928dce0842664ad6ada1ccd28",
-    creator: "0xedc4410aa38b512e3173fcd1e119abb13872d6928dce0842664ad6ada1ccd28",
-    collectionName: "collect_test",
-    tokenName: "nft_test",
-    version: "1",
-    amount: "1"
-  }
-}
-let signParams: SignTxParams = {
-  privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc",
-  data: param
-};
-let tx = await wallet.signTransaction(signParams);
-```
-
-### claimNFT_simulate
-```typescript
-import {AptosWallet} from "@okxweb3/coin-aptos";
-
-let wallet = new AptosWallet()
-const ts = Math.floor(Date.now()/1000) + 3000
-const param: AptosParam =  {
-  type: "claimNft_simulate",
-  base: {
-    sequenceNumber: "6",
-    chainId: 32,
-    maxGasAmount: "10000",
-    gasUnitPrice: "100",
-    expirationTimestampSecs: ts.toString(),
-  },
-  data: {
-    sender: "0xedc4410aa38b512e3173fcd1e119abb13872d6928dce0842664ad6ada1ccd28",
-    creator: "0xedc4410aa38b512e3173fcd1e119abb13872d6928dce0842664ad6ada1ccd28",
-    collectionName: "collect_test",
-    tokenName: "nft_test",
-    version: "1"
-  }
-}
-let signParams: SignTxParams = {
-  privateKey: "f4118e8a1193bf164ac2223f7d0e9c625d6d5ca19d2fbfea7c55d3c0d0284cd0312a81c872aad3a910157ca7b05e70fe2e62aed55b4a14ad033db4556c1547dc",
-  data: param
-};
-let tx = await wallet.signTransaction(signParams);
-```
-
-### feepayer transaction
-
-```typescript
-const wallet = new AptosWallet();
-        const param: AptosParam = {
-            type: "transfer",
-            base: {
-                sequenceNumber: "40",
-                chainId: 2,
-                maxGasAmount: "10000",
-                gasUnitPrice: "100",
-                expirationTimestampSecs: "1860131587",
-                withFeePayer:true,
-            },
-            data: {
-                recipientAddress: "0x0163f9f9f773f3b0e788559d9efcbe547889500d0891fe024e782c7224defd01",
-                amount: 1000,
-            }
-        }
-        let signParams: SignTxParams = {
-            privateKey: "",
-            data: param
-        };
-```
-
-### script payload transaction
-
-```typescript
-// sign transaction
-let res = await wallet.signTransaction({
-    privateKey: "",
-    data: {
-        "type": "dapp",
-        "base": {
-            "expirationTimestampSecs": 1841258177,
-            "sequenceNumber": "42",
-            "chainId": 2,
-            "gasUnitPrice": "100",
-            "maxGasAmount": "8000",
-            "reserveFeeRatio": "1.1",
-            "sender": "0x986d10e6ffde60518ab0664f70339196f914f96255f31a1c6b226670c73d3f92"
-        },
-        "data": {
-            data: {
-                "bytecode": singleSignerScriptBytecode,
-                "functionArguments": funcParam,
-            },
-            "type": 3
-        }
-    },
-});
-
-// build simulate tx
- let res2 = await wallet.buildSimulateTx({
-            publicKey: "",
-            data: {
-                "type": "simulate_dapp",
-                "base": {
-                    "expirationTimestampSecs": 1841258177,
-                    "sequenceNumber": "42",
-                    "chainId": 2,
-                    "gasUnitPrice": "100",
-                    "maxGasAmount": "8000",
-                    "reserveFeeRatio": "1.1",
-                    "sender": "0x986d10e6ffde60518ab0664f70339196f914f96255f31a1c6b226670c73d3f92"
-                },
-                "data": {
-                    data: {
-                        "bytecode": singleSignerScriptBytecode,
-                        "functionArguments": funcParam,
-                    },
-                    "type": 3
-                }
-            },
-        });
-```
-
-### multi-agent transaction
-
-```typescript
-let res = await wallet.signTransaction({
-    privateKey: "",
-    data: {
-        "type": "dapp",
-        "base": {
-            "expirationTimestampSecs": 1841258177,
-            "sequenceNumber": "42",
-            "chainId": 2,
-            "gasUnitPrice": "100",
-            "maxGasAmount": "8000",
-            "reserveFeeRatio": "1.1",
-            "sender": "0x986d10e6ffde60518ab0664f70339196f914f96255f31a1c6b226670c73d3f92",
-            "secondarySignerAddresses": ["0x79b2d1f85c5d644b2f1c24e435ea80d72ae8c800a4ed5e0b01a7f40445c37b2d", "0x318717be403fefbed1e1cd2567a215514c524d0f315b743d664abb137d9ed8ae"]
-        },
-        "data": {
-            data:{
-                bytecode: multiSignerScriptBytecode,
-                functionArguments: funcParam,
-            },
-            type:"3",
-        }
-    },
-});
-```
-
-## License
-Most packages or folder are [MIT](<https://github.com/okx/js-wallet-sdk/blob/main/LICENSE>) licensed, see package or folder for the respective license.
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); retain any package-specific license files and dependency notices. Historical README license labels are not resolved by this rewrite. Other documents may retain old package names, APIs or protocol-level claims; source wins when they conflict, and non-README corrections are separate work.

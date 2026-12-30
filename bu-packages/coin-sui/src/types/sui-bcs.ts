@@ -43,7 +43,8 @@ export type SharedObjectRef = {
  */
 export type ObjectArg =
   | { ImmOrOwned: SuiObjectRef }
-  | { Shared: SharedObjectRef };
+  | { Shared: SharedObjectRef }
+  | { Receiving: SuiObjectRef };
 
 /**
  * A pure argument.
@@ -77,7 +78,28 @@ export function isPureArg(arg: any): arg is PureArg {
  * For `Pure` arguments BCS is required. You must encode the values with BCS according
  * to the type required by the called function. Pure accepts only serialized values
  */
-export type CallArg = PureArg | { Object: ObjectArg };
+/**
+ * SIP-58 FundsWithdrawal sub-types.
+ */
+export type Reservation = { MaxAmountU64: number | bigint | string };
+export type WithdrawalType = { Balance: TypeTag };
+export type WithdrawFrom =
+  | { Sender: null }
+  | { Sponsor: null }
+  | { SenderAllowance: { funder: string; allowance: string } };
+
+/**
+ * A funds withdrawal argument for SIP-58 address balance transfers.
+ */
+export type FundsWithdrawalArg = {
+  FundsWithdrawal: {
+    reservation: Reservation;
+    typeArg: WithdrawalType;
+    withdrawFrom: WithdrawFrom;
+  };
+};
+
+export type CallArg = PureArg | { Object: ObjectArg } | FundsWithdrawalArg;
 
 /**
  * Kind of a TypeTag which is represented by a Move type identifier.
@@ -122,7 +144,22 @@ export type GasData = {
  *
  * Indications the expiration time for a transaction.
  */
-export type TransactionExpiration = { None: null } | { Epoch: number };
+type BcsOption<T> = { None: null | true } | { Some: T };
+type ExpirationWindow<T> = {
+  min_epoch: BcsOption<T>;
+  max_epoch: BcsOption<T>;
+  min_timestamp_seconds: BcsOption<T>;
+  max_timestamp_seconds: BcsOption<T>;
+  chain: string;
+  nonce: number;
+};
+export type TransactionExpiration =
+  | { None: null }
+  | { Epoch: number | string }
+  | { ValidDuring: ExpirationWindow<number | bigint | string> }
+  | { Validity: ExpirationWindow<number | string> & {
+      allowed_proposers: BcsOption<{ epoch: number | string; proposers: number[] }>;
+    } };
 
 // Move name of the Vector type.
 const VECTOR = 'vector';
@@ -141,6 +178,15 @@ const TransactionDataV1 = {
   expiration: 'TransactionExpiration',
 };
 
+const ValidDuring = {
+  min_epoch: 'Option<u64>',
+  max_epoch: 'Option<u64>',
+  min_timestamp_seconds: 'Option<u64>',
+  max_timestamp_seconds: 'Option<u64>',
+  chain: 'ObjectDigest',
+  nonce: BCS.U32,
+};
+
 const BCS_SPEC: TypeSchema = {
   enums: {
     'Option<T>': {
@@ -150,11 +196,23 @@ const BCS_SPEC: TypeSchema = {
     ObjectArg: {
       ImmOrOwned: 'SuiObjectRef',
       Shared: 'SharedObjectRef',
+      Receiving: 'SuiObjectRef',
     },
     CallArg: {
       Pure: [VECTOR, BCS.U8],
       Object: 'ObjectArg',
-      ObjVec: [VECTOR, 'ObjectArg'],
+      FundsWithdrawal: 'FundsWithdrawal',
+    },
+    Reservation: {
+      MaxAmountU64: BCS.U64,
+    },
+    WithdrawalType: {
+      Balance: 'TypeTag',
+    },
+    WithdrawFrom: {
+      Sender: null,
+      Sponsor: null,
+      SenderAllowance: { funder: BCS.ADDRESS, allowance: BCS.ADDRESS },
     },
     TypeTag: {
       bool: null,
@@ -180,6 +238,9 @@ const BCS_SPEC: TypeSchema = {
     TransactionExpiration: {
       None: null,
       Epoch: BCS.U64,
+      ValidDuring: 'ValidDuring',
+      // Append the variant without changing the existing discriminants.
+      Validity: 'Validity',
     },
     TransactionData: {
       V1: 'TransactionDataV1',
@@ -201,6 +262,20 @@ const BCS_SPEC: TypeSchema = {
       module: BCS.STRING,
       name: BCS.STRING,
       typeParams: [VECTOR, 'TypeTag'],
+    },
+    FundsWithdrawal: {
+      reservation: 'Reservation',
+      typeArg: 'WithdrawalType',
+      withdrawFrom: 'WithdrawFrom',
+    },
+    ValidDuring,
+    Validity: {
+      ...ValidDuring,
+      allowed_proposers: 'Option<AllowedProposers>',
+    },
+    AllowedProposers: {
+      epoch: BCS.U64,
+      proposers: [VECTOR, BCS.U32],
     },
     GasData: {
       payment: [VECTOR, 'SuiObjectRef'],

@@ -6,6 +6,15 @@ type utxoInput = {
     reedScript?: string;
     privateKey?: string;
     publicKey?: string;
+    /**
+     * @deprecated Bitcoin Core v30 enables full-RBF by default. Post-upgrade,
+     * no nSequence value affects replaceability: opt-in signaling
+     * (< 0xFFFFFFFE) is ignored, and even 0xFFFFFFFF (which historically
+     * declared the tx final / opt-out of replacement) no longer prevents
+     * replacement. Leave unset; the input defaults to 0xFFFFFFFF. The 4-byte
+     * field is mandatory in the wire format and cannot be removed, so omitting
+     * this setting does not reduce transaction size.
+     */
     sequence?: number;
     nonWitnessUtxo?: string;
     bip32Derivation?: Bip32Derivation[];
@@ -146,7 +155,7 @@ type toSignInput = {
     sighashTypes?: number[];
     tapLeafHashToSign?: string;
     disableTweakSigner?: boolean;
-    useTweakSigner?: boolean;
+    useTweakedSigner?: boolean;
 };
 
 type signPsbtOptions = {
@@ -169,4 +178,16 @@ export {
     Rune,
     toSignInput,
     signPsbtOptions,
+};
+
+export type DeriveContextHashParams = {
+    mnemonic?: string;
+    privateKey?: string;
+    appName: string;
+    context: string;
+    // required 33-byte compressed SEC1 hex of the connected pubkey returned to the dApp.
+    // depends on the wallet's address type + account/index, so no sensible default.
+    publicKey: string;
+    // optional canonical name override (e.g. 'bitcoin-testnet'); default derived from wallet's network()
+    canonicalNetworkOverride?: string;
 };

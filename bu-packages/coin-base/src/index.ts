@@ -27,3 +27,5 @@ export * as _m0 from 'protobufjs/minimal';
 
 import Long from 'long';
 export { Long };
+
+export * as mldsa from './mldsa';

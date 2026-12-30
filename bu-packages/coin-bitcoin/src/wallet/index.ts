@@ -7,4 +7,3 @@ export * from './UsdtWallet';
 export * from './RuneWallet';
 export * from './RuneMainWallet';
 export * from './AtomicalWallet';
-export * from './CatWallet';

@@ -1,351 +1,66 @@
 # @okxweb3/coin-kaia
-kaia SDK is used to interact with the Ethereum blockchain or Evm blockchains, it contains various functions can be used to web3 wallet.
 
-## Installation
+Kaia native/fee-delegated transaction signing with inherited Ethereum paths.
 
-### Npm
+## Position and public entry
 
-To obtain the latest version, simply require the project using npm :
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
 
-```shell
-npm install @okxweb3/coin-kaia
-```
+Current source manifest: `@okxweb3/coin-kaia` `2.4.15`; JavaScript entry `./dist/index.js` and declarations `./dist/index.d.ts`. Direct workspace dependencies: `@okxweb3/coin-base`, `@okxweb3/coin-ethereum`. `@okxweb3/crypto-lib`, where declared, is an external dependency, not a local source package.
 
-## Usage
+The public entry exposes `KaiaWallet` through its exports. Start at [wallet implementation](src/KaiaWallet.ts) for the selected method, then follow its types and helper imports. Other public low-level exports have separate contracts; a protocol feature or dependency does not automatically become a wallet capability.
 
-### Generate Private Key
+## API and conventions
 
-```typescript
-import { EthWallet } from "@okxweb3/coin-kaia"
+| Topic | Current contract |
+| --- | --- |
+| Keys / addresses | 32-byte 0x hex secp256k1 keys and 20-byte Ethereum-style addresses; getNewAddress returns address/publicKey. Key-derived addresses cover legacy key-address mappings, not arbitrary updated account-key policies. |
+| Derivation | `m/44'/60'/0'/0/{index} (inherited)`; use `getDerivedPath({ index })`, then `getDerivedPrivateKey({ mnemonic, hdPath })` in an appropriate secret-handling context |
+| Units / context | Value and gas prices use integer kei strings (10^18 kei/KAIA). gasLimit is a count. Native nonce is retained from input rather than Ethereum normalization. |
+| Result | Signing returns serialized native or Ethereum-path hex; failures reject. Do not interpret a produced transaction as broadcast. |
 
-let wallet = new EthWallet();
-// get random key
-let randomPrivateKey = await wallet.getRandomPrivateKey();
+### Capabilities and caller inputs
 
-// get derived key
-let params = {
-    mnemonic: "stool trumpet fame umbrella bench provide battle toward story fruit lock view",
-    chainPath: "m/44'/60'/0'/0/1"
-}
-let derivePrivateKey = await wallet.getDerivedPrivateKey(params);
-```
+| Task | Entry / context |
+| --- | --- |
+| Public wallet | KaiaWallet; this package does not re-export EthWallet as its wallet class |
+| Native / fee delegated | kaiaTxType selects native transactions; gasPrice and gasLimit required by convert2KaiaTxParam |
+| Fee payer | senderRawTx invokes signTransactionAsFeePayer |
+| Ethereum-compatible path | Without senderRawTx/kaiaTxType, delegates to EthWallet.signTransaction |
+| Hash / address | calcTxHash uses KlaytnTxFactory; validAddress returns object |
+| Inherited message/encryption | Ethereum message and encryption behavior via inheritance; consult Ethereum guide |
 
-### Private Key Derivation
+### Constraints
 
-```typescript
-import { EthWallet } from "@okxweb3/coin-kaia"
+MPC raw/assembly, MPC messages, hardware raw/assembly and validSignedTransaction are explicitly overridden to reject. The former copied hardware examples were incorrect. Low-level native population in [v6/signer.ts](src/v6/signer.ts) rejects missing nonce, gasLimit, gasPrice or chainId in the input it receives. The KaiaWallet wrapper requires gas fields, retains nonce and defaults omitted chainId to 1 in convert2KaiaTxParam; therefore omission of wrapper chainId does not necessarily reject. Callers must explicitly supply the correct chainId. KaiaWallet constructs the signer without a provider and does not fetch missing context. The low-level non-native ethers fallback is a separate branch, not a replacement for native prerequisites. kaiaTxType is distinct from inherited data.type.
 
-let wallet = new EthWallet();
-let mnemonic = "stool trumpet fame umbrella bench provide battle toward story fruit lock view"
-let param = {
-  mnemonic: mnemonic,
-  hdPath: "m/44'/60'/0'/0/0"
-};
+Wallet methods use shared parameter envelopes but chain-specific `data`. Read the method before invoking message, MPC or hardware paths: inherited `BaseWallet` placeholders can reject `NotImplementedError`. Validation objects contain `isValid` and are not bare booleans; inspect the exact method result. Rejections may be string constants or errors. Broadcast and chain acceptance must be confirmed separately from producing signing material.
 
-let privateKey = await wallet.getDerivedPrivateKey(param)
-```
+## Minimal use
 
-### Generate Address
-
-```typescript
-import { EthWallet } from "@okxweb3/coin-kaia"
-
-let wallet = new EthWallet();
-let params = {
-    privateKey: '0x9fe340274262b4a3bec88e107b09f784d5f8c27bfe6ff178019ed25130a750e1'
-}
-let newAddress = await wallet.getNewAddress(params);
-```
-
-### Verify Address
-
-```typescript
-import { EthWallet } from "@okxweb3/coin-kaia"
-
-let wallet = new EthWallet();
-let params = {
-    address: "0x01560cd3bac62cc6d7e6380600d9317363400896"
-};
-let valid = await wallet.validAddress(60, params);
-```
-
-### Sending a Transaction
-Use the signTransaction function to get the signed hex to broadcast
-#### Example
+This Node.js consuming-project example checks a caller-supplied address only. Set `WALLET_ADDRESS` to an address in this package's supported format/network. The intended manifest package/version must already be resolvable; installation availability and browser compatibility are not verified here. It does not create keys, sign or broadcast.
 
 ```javascript
-import { EthWallet } from "@okxweb3/coin-kaia"
+const { KaiaWallet } = require('@okxweb3/coin-kaia');
 
-let wallet = new EthWallet();
-let signParams = {
-    privateKey: '0x49c0722d56d6bac802bdf5c480a17c870d1d18bc4355d8344aa05390eb778280',
-    data: {
-        to: "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-        value: new BigNumber(0),
-        nonce: 5,
-        gasPrice: new BigNumber(100 * 1000000000),
-        gasLimit: new BigNumber(21000),
-        chainId: 42
-    }
+async function main() {
+  const address = process.env.WALLET_ADDRESS;
+  if (!address) throw new Error('WALLET_ADDRESS is required');
+  const wallet = new KaiaWallet();
+  const result = await wallet.validAddress({ address });
+  console.log('Address valid:', result.isValid);
 }
-let tx = await wallet.signTransaction(60, signParams)
+main().catch(() => { console.error('Address validation failed'); process.exitCode = 1; });
 ```
 
-#### Input Params
+For a signing integration, caller-supplied keys, current chain context and type-specific fields in the table above are required. The validation example is not a complete transaction workflow. Do not hardcode secrets or log private-key validation results. Use integer-safe amounts and distinguish binary bytes, encoded strings and message payloads.
 
-```typescript
-export type EthTxParams ={
-  from?: string,
-  to?: string,
-  value: BigNumber,
-  nonce: number,
+## Source and validation navigation
 
-  contractAddress?: string   // contract address
-  gasPrice?: BigNumber,
-  gasLimit: BigNumber,
+[Wallet and parameter types](src/KaiaWallet.ts) · [Public entry](src/index.ts) · [Tests](tests) · [Chain specification](KAIA.md) · [Knowledge pages](../../context-kg/business/chains/kaia) · [Development context](../../CLAUDE.md)
 
-  data?: string;
-  chainId?: number;  // default: 1
+Use the specification for protocol context, then verify the selected API in source and existing tests. Static reading of tests proves that cases exist, not that they pass. From this package directory, existing `npm run build` runs its TypeScript build and `npm test` runs Jest. Installed dependencies and built workspace dependency outputs are prerequisites. Commands and examples were statically inspected only: no installation, build, test or example execution was performed in this documentation round.
 
-  // Typed-Transaction features
-  // null, 1:legacy transaction, 2:eip1559 transaction
-  type?: number | null;
+## License and unresolved context
 
-  // EIP-2930; Type 1 & EIP-1559; Type 2
-  //   accessList?: AccessListish;
-
-  // EIP-1559; Type 2
-  maxPriorityFeePerGas?: BigNumber;
-  maxFeePerGas?: BigNumber;
-}
-```
-
-#### Support Transaction Types Params
-
-##### Native Coin Transfer
-
-```json
-{
-  "to": "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-  "value": "0x1",
-  "nonce": "0x1",
-  "gasPrice": "0x1",
-  "gasLimit": "0x5208",
-  "chainId": "0x2a"
-}
-```
-
-| Name               | Type                | Description                                                        |
-|:-------------------|:--------------------|:-------------------------------------------------------------------|
-| `gasLimit`         | `string`            | The transaction's gas limit.                                       |
-| `gasPrice`         | `string`            | The transaction's gas price.                                       |
-| `nonce`            | `string`            | The transaction's nonce.                                           |
-| `to`               | `string`            | The transaction's the address is sent to.                          |
-| `value`            | `string`            | The amount of Ether sent.                                          |
-| `chainId`          | `string`            | The id number of the chain, default value is 1, means eth mainnet. |
-
-
-##### Token Transfer
-
-```json
-{
-  "contractAddress": "0x45Ef35936F0EB8F588Eb9C851C5B1C42B22e61EC",
-  "to": "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-  "value": "0x1",
-  "nonce": "0x8",
-  "gasPrice": "0x174876e800",
-  "gasLimit": "0x5208",
-  "chainId": "0x2a"
-}
-```
-
-| Name               | Type        | Description                                                        |
-|:-------------------|:------------|:-------------------------------------------------------------------|
-| `contractAddress`  | `string`    | The address of a contract.                                         |
-| `gasLimit`         | `string`    | The transaction's gas limit.                                       |
-| `gasPrice`         | `string`    | The transaction's gas price.                                       |
-| `nonce`            | `string`    | The transaction's nonce.                                           |
-| `to`               | `string`    | The transaction's the address is sent to.                          |
-| `value`            | `string`    | The amount of Ether sent.                                          |
-| `chainId`          | `string`    | The id number of the chain, default value is 1, means eth mainnet. |
-
-##### Data
-
-```json
-{
-  "to": "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-  "value": "0x0",
-  "nonce": "0x5",
-  "gasPrice": "0x174876e800",
-  "gasLimit": "0x5208",
-  "chainId": "0x2a",
-  "data": "0xa9059cbb000000000000000000000000ee7c7f76795cd0cab3885fee6f2c50def89f48a30000000000000000000000000000000000000000000000000000000000002710"
-}
-```
-
-| Name              | Type                 | Description                                                        |
-|:------------------|:---------------------|:-------------------------------------------------------------------|
-| `gasLimit`        | `string`             | The transaction's gas limit.                                       |
-| `gasPrice`        | `string`             | The transaction's gas price.                                       |
-| `nonce`           | `string`             | The transaction's nonce.                                           |
-| `to`              | `string`             | The transaction's the address is sent to.                          |
-| `value`           | `string`             | The amount of Ether sent.                                          |
-| `chainId`         | `string`             | The id number of the chain, default value is 1, means eth mainnet. |
-| `data`            | `string`             | The data of contract interface.                                    |
-
-
-##### EIP-1559 Transaction
-
-```json
-{
-    "gasPrice": "0xa5c681d00",
-    "gasLimit": "0xa410",
-    "to": "0x35b2438d33c7dc449ae9ffbda14f56dc39a4c6b8",
-    "value": "0xde0b6b3a7640000",
-    "nonce": "0xb",
-    "maxFeePerGas": "0x826299e00",
-    "maxPriorityFeePerGas": "0x77359400",
-    "chainId": "0x1",
-    "type": 2
-}
-```
-
-| Name                   | Type     | Description                                                        |
-|:-----------------------|:---------|:-------------------------------------------------------------------|
-| `gasLimit`             | `string` | The transaction's gas limit.                                       |
-| `gasPrice`             | `string` | The transaction's gas price.                                       |
-| `nonce`                | `string` | The transaction's nonce.                                           |
-| `to`                   | `string` | The transaction's the address is sent to.                          |
-| `value`                | `string` | The amount of Ether sent.                                          |
-| `chainId`              | `string` | The id number of the chain, default value is 1, means eth mainnet. |
-| `data`                 | `string` | The data of contract interface.                                    |
-| `maxFeePerGas`         | `string` | The transaction's maxFeePerGas.                                    |
-| `maxPriorityFeePerGas` | `string` | The transaction's maxPriorityFeePerGas, means miner tips.          |
-| `type`                 | `number` | must be 2, means eip1559 transaction fee                           |
-
-
-#### Sign Message
-
-**Different transaction types enum values**
-```typescript
-enum MessageTypes {
-    ETH_SIGN = 0,
-    PERSONAL_SIGN = 1,
-    TYPE_DATA_V1 = 2,
-    TYPE_DATA_V3 = 3,
-    TYPE_DATA_V4 = 4,
-}
-```
-
-##### ETH_SIGN
-```typescript
-let signParams: SignTxParams = {
-  privateKey: privateKey,
-  data:  {
-    type: MessageTypes.ETH_SIGN,
-    message: Buffer.from(ethUtil.stripHexPrefix("0x879a053d4800c6354e76c7985a865d2922c82fb5b3f4577b2fe08b998954f2e0"), "hex")
-  }
-}
-```
-
-##### PERSONAL_SIGN
-```typescript
-let signParams: SignTxParams = {
-  privateKey: privateKey,
-  data: {
-    type: MessageTypes.PERSONAL_SIGN,
-    message: "Example `personal_sign` message"
-  }
-};
-```
-
-##### TYPE_DATA_V1
-```typescript
-let param = {
-  privateKey: '0x49c0722d56d6bac802bdf5c480a17c870d1d18bc4355d8344aa05390eb778280',
-  data: {
-    type: 2,
-    message: '[{"type":"string","name":"Message","value":"Hi, Alice!"},{"type":"uint32","name":"A number","value":"1337"}]'
-  }
-}
-```
-
-##### TYPE_DATA_V3
-```typescript
-let param = {
-  privateKey: '0x49c0722d56d6bac802bdf5c480a17c870d1d18bc4355d8344aa05390eb778280',
-  data: {
-    type: 3,
-    message: '{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],"Person":[{"name":"name","type":"string"},{"name":"wallet","type":"address"}],"Mail":[{"name":"from","type":"Person"},{"name":"to","type":"Person"},{"name":"contents","type":"string"}]},"primaryType":"Mail","domain":{"name":"Ether Mail","version":"1","chainId":42,"verifyingContract":"0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC"},"message":{"from":{"name":"Cow","wallet":"0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826"},"to":{"name":"Bob","wallet":"0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"},"contents":"Hello, Bob!"}}'
-  }
-}
-```
-
-##### TYPE_DATA_V4
-```typescript
-let param = {
-  privateKey: '0x49c0722d56d6bac802bdf5c480a17c870d1d18bc4355d8344aa05390eb778280',
-  data: {
-    type: 4,
-    message: '{"domain":{"chainId":"42","name":"Ether Mail","verifyingContract":"0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC","version":"1"},"message":{"contents":"Hello, Bob!","from":{"name":"Cow","wallets":["0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826","0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF"]},"to":[{"name":"Bob","wallets":["0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB","0xB0BdaBea57B0BDABeA57b0bdABEA57b0BDabEa57","0xB0B0b0b0b0b0B000000000000000000000000000"]}]},"primaryType":"Mail","types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],"Group":[{"name":"name","type":"string"},{"name":"members","type":"Person[]"}],"Mail":[{"name":"from","type":"Person"},{"name":"to","type":"Person[]"},{"name":"contents","type":"string"}],"Person":[{"name":"name","type":"string"},{"name":"wallets","type":"address[]"}]}}'
-  }
-}
-```
-
-#### Signing with a hardware wallet
-
-##### Build raw transaction
-```typescript
-import { EthWallet } from "@okxweb3/coin-kaia"
-
-let wallet = new EthWallet();
-let ethTxParams = {
-    to: "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-    value: 1,
-    nonce: 5,
-    gasPrice: "100000000000",
-    gasLimit: 21000,
-    chainId: 42,
-};
-
-let signParams = {
-    data: ethTxParams
-};
-const rawTx = await wallet.getHardWareRawTransaction(signParams);
-console.info(rawTx);
-```
-
-**input param**
-
-```typescript
-let param = {
-    data: {
-        to: "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-        value: 1,
-        nonce: 5,
-        gasPrice: "100000000000",
-        gasLimit: 21000,
-        chainId: 42,
-    }
-}
-```
-
-
-##### Build signed transaction
-
-```typescript
-import { EthWallet } from "@okxweb3/coin-kaia"
-
-let wallet = new EthWallet();
-const hardwareRawTransactionParam = {
-    raw: rawTx,
-    r: r,
-    s: s,
-    v: v,
-}
-const signedTx = await wallet.getHardWareSignedTransaction(hardwareRawTransactionParam);
-```
-
-## License
-
-[MPL-2.0](<https://tldrlegal.com/license/mozilla-public-license-2.0-(mpl-2)>)
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); retain any package-specific license files and dependency notices. Historical README license labels are not resolved by this rewrite. Other documents may retain old package names, APIs or protocol-level claims; source wins when they conflict, and non-README corrections are separate work.

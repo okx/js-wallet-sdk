@@ -16,6 +16,9 @@ function Signature(curve, options, enc) {
   if (options instanceof Signature)
     return options;
 
+  this.curve = curve;
+  this.byteLength = curve.n.byteLength();
+
   if (this._importDER(options, enc))
     return;
 
@@ -36,14 +39,15 @@ function Position() {
 }
 
 function getLength(buf, p) {
+  if (p.place >= buf.length) return false;
   var initial = buf[p.place++];
   if (!(initial & 0x80)) {
     return initial;
   }
-  var octetLen = initial & 0xf;
+  var octetLen = initial & 0x7f;
 
   // Indefinite length or overflow
-  if (octetLen === 0 || octetLen > 4) {
+  if (octetLen === 0 || octetLen > 4 || p.place + octetLen > buf.length || buf[p.place] === 0) {
     return false;
   }
 
@@ -95,6 +99,7 @@ Signature.prototype._importDER = function _importDER(data, enc) {
   if (rlen === false) {
     return false;
   }
+  if (rlen === 0 || p.place + rlen > data.length) return false;
   var r = data.slice(p.place, rlen + p.place);
   p.place += rlen;
   if (data[p.place++] !== 0x02) {
@@ -107,8 +112,10 @@ Signature.prototype._importDER = function _importDER(data, enc) {
   if (data.length !== slen + p.place) {
     return false;
   }
+  if (slen === 0) return false;
   var s = data.slice(p.place, slen + p.place);
-  if (r[0] === 0) {
+  if ((r[0] & 0x80) || (s[0] & 0x80)) return false;
+  if (r.length > 1 && r[0] === 0) {
     if (r[1] & 0x80) {
       r = r.slice(1);
     } else {
@@ -116,7 +123,7 @@ Signature.prototype._importDER = function _importDER(data, enc) {
       return false;
     }
   }
-  if (s[0] === 0) {
+  if (s.length > 1 && s[0] === 0) {
     if (s[1] & 0x80) {
       s = s.slice(1);
     } else {
@@ -159,7 +166,7 @@ Signature.prototype.toDER = function toDER(enc) {
   r = rmPadding(r);
   s = rmPadding(s);
 
-  while (!s[0] && !(s[1] & 0x80)) {
+  while (s.length > 1 && !s[0] && !(s[1] & 0x80)) {
     s = s.slice(1);
   }
   var arr = [ 0x02 ];

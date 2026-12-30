@@ -1,187 +1,64 @@
 # @okxweb3/coin-xrp
-XRP SDK is used to interact with the xrp blockchain, it contains various functions can be used to web3 wallet.
 
-## Installation
+XRP Ledger account, transaction and application-message signing.
 
-### Npm
+## Position and public entry
 
-To obtain the latest version, simply require the project using npm :
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
 
-```shell
-npm install @okxweb3/coin-xrp
-```
+Current source manifest: `@okxweb3/coin-xrp` `2.4.15`; JavaScript entry `./dist/index.js` and declarations `./dist/index.d.ts`. Direct workspace dependencies: `@okxweb3/coin-base`. `@okxweb3/crypto-lib`, where declared, is an external dependency, not a local source package.
 
-## Usage
+The public entry exposes `XrpWallet` through its exports. Start at [wallet implementation](src/XrpWallet.ts) for the selected method, then follow its types and helper imports. Other public low-level exports have separate contracts; a protocol feature or dependency does not automatically become a wallet capability.
 
-### Generate Private Key
+## API and conventions
 
-```typescript
-import { XrpWallet } from "@okxweb3/coin-xrp"
+| Topic | Current contract |
+| --- | --- |
+| Keys / addresses | Wallet private keys use 00-prefixed secp256k1 or ED-prefixed Ed25519 hex. Addresses are Ripple Base58Check; validator accepts classic r and mainnet X-addresses, rejects testnet T X-addresses. |
+| Derivation | `m/44'/144'/0'/0/{index}`; use `getDerivedPath({ index })`, then `getDerivedPrivateKey({ mnemonic, hdPath })` in an appropriate secret-handling context |
+| Units / context | Native XRP Amount/Fee use integer drops (10^6/XRP); issued-currency Amount is an object with currency/issuer/value decimal string. Do not use native Amount: 1.23. |
+| Result | Wallet signing returns xrpl sign result (tx_blob/hash), not just a hex string. Application-message signing returns a signature string. |
 
-let wallet = new XrpWallet();
-// get random key
-let randomPrivateKey = await wallet.getRandomPrivateKey();
+### Capabilities and caller inputs
 
-// get derived key
-let params = {
-    mnemonic: "stool trumpet fame umbrella bench provide battle toward story fruit lock view",
-    chainPath: "m/44'/144'/0'/0/1"
-}
-let derivePrivateKey = await wallet.getDerivedPrivateKey(params);
-```
+| Task | Entry / context |
+| --- | --- |
+| Transactions | XrpParam and convertTxParam in [common.ts](src/common.ts) use SDK type transfer / TrustSet with lower-case base.fee/sequence/lastLedgerSequence and data.amount/destination or data.limitAmount; xrpl Wallet.sign handles the converted transaction |
+| Payment / TrustSet | Distinguish SDK selector from XRPL TransactionType; supply fee, sequence/ledger bounds and recipient/issuer context |
+| Message | signMessage receives SignMessageRequest, signs transferMsgPayload; not arbitrary raw transaction signing |
+| Address / hash | getNewAddress, validAddress and calcTxHash use their own contracts |
 
-### Private Key Derivation
+### Constraints
 
-```typescript
-import { XrpWallet } from "@okxweb3/coin-xrp"
+Caller supplies ledger context; this signing wrapper does not establish network submission. Ed25519 key format does not mean the default secp256k1 derivation path automatically produces Ed25519 keys. Exact conversion/default fields are in common.ts.
 
-let wallet = new XrpWallet();
-let mnemonic = "stool trumpet fame umbrella bench provide battle toward story fruit lock view"
-let param = {
-  mnemonic: mnemonic,
-  hdPath: "m/44'/144'/0'/0/0"
-};
+Wallet methods use shared parameter envelopes but chain-specific `data`. Read the method before invoking message, MPC or hardware paths: inherited `BaseWallet` placeholders can reject `NotImplementedError`. Validation objects contain `isValid` and are not bare booleans; inspect the exact method result. Rejections may be string constants or errors. Broadcast and chain acceptance must be confirmed separately from producing signing material.
 
-let privateKey = await wallet.getDerivedPrivateKey(param)
-```
+## Minimal use
 
-### Generate Address
-
-```typescript
-import { XrpWallet } from "@okxweb3/coin-xrp"
-
-let wallet = new XrpWallet();
-let params = {
-    privateKey: 'EDD2AF6288A903DED9860FC62E778600A985BDF804E40BD8266505553E3222C3DA'
-}
-let newAddress = await wallet.getNewAddress(params);
-```
-
-### Verify Address
-
-```typescript
-import { XrpWallet } from "@okxweb3/coin-xrp"
-
-let wallet = new XrpWallet();
-let params = {
-    address: "rQKQsPeE3iTRyfUypLhuq74gZdcRdwWqDp"
-};
-let valid = await wallet.validAddress(params);
-```
-
-### Sending a Transfer Transaction
-Use the signTransaction function to get the signed hex to broadcast
-#### Example
+This Node.js consuming-project example checks a caller-supplied address only. Set `WALLET_ADDRESS` to an address in this package's supported format/network. The intended manifest package/version must already be resolvable; installation availability and browser compatibility are not verified here. It does not create keys, sign or broadcast.
 
 ```javascript
-import { XrpWallet } from "@okxweb3/coin-xrp"
+const { XrpWallet } = require('@okxweb3/coin-xrp');
 
-let wallet = new XrpWallet();
-let signParams = {
-    privateKey: seed1,
-    data: {
-        type: "transfer" ,
-        base: {
-            Account:"rnyyyTfmc4MLRXqn7fhJW51fxttPp4djHw",
-            Flags: 0,
-            Fee:"12",
-            Sequence:5779448,
-            LastLedgerSequence: 5784941
-        },
-        data: {
-            TransactionType: 'Payment',
-            Amount: '1.23',
-            Destination: 'rJdzXHR7qcPTqpESwJt5TJDhqaRe8oVAgE',
-        }
-    }
+async function main() {
+  const address = process.env.WALLET_ADDRESS;
+  if (!address) throw new Error('WALLET_ADDRESS is required');
+  const wallet = new XrpWallet();
+  const result = await wallet.validAddress({ address });
+  console.log('Address valid:', result.isValid);
 }
-let tx = await wallet.signTransaction(signParams)
+main().catch(() => { console.error('Address validation failed'); process.exitCode = 1; });
 ```
 
+For a signing integration, caller-supplied keys, current chain context and type-specific fields in the table above are required. The validation example is not a complete transaction workflow. Do not hardcode secrets or log private-key validation results. Use integer-safe amounts and distinguish binary bytes, encoded strings and message payloads.
 
+## Source and validation navigation
 
-### trust set
-Use the signTransaction function to get the signed hex to broadcast
-#### Example
+[Wallet and parameter types](src/XrpWallet.ts) · [Public entry](src/index.ts) · [Tests](tests) · [Chain specification](XRP.md) · [Knowledge pages](../../context-kg/business/chains/xrp) · [Development context](../../CLAUDE.md)
 
-```javascript
-import { XrpWallet } from "@okxweb3/coin-xrp"
+Use the specification for protocol context, then verify the selected API in source and existing tests. Static reading of tests proves that cases exist, not that they pass. From this package directory, existing `npm run build` runs its TypeScript build and `npm test` runs Jest. Installed dependencies and built workspace dependency outputs are prerequisites. Commands and examples were statically inspected only: no installation, build, test or example execution was performed in this documentation round.
 
-let wallet = new XrpWallet();
-let signParams = {
-    privateKey: seed1,
-    data: {
-        type: "TrustSet" ,
-        base: {
-            Account:"rnyyyTfmc4MLRXqn7fhJW51fxttPp4djHw",
-            Flags: 0,
-            Fee:"12",
-            Sequence:5779449,
-            LastLedgerSequence: 5785541
-        },
-        data: {
-            Account: 'rnyyyTfmc4MLRXqn7fhJW51fxttPp4djHw',
-            LimitAmount: {
-                currency: "USD",
-                issuer: "rJdzXHR7qcPTqpESwJt5TJDhqaRe8oVAgE",
-                value:"123",
-            }
-        }
-    }
-}
-let tx = await wallet.signTransaction(signParams)
-```
+## License and unresolved context
 
-
-### send currency
-Use the signTransaction function to get the signed hex to broadcast
-#### Example
-
-```javascript
-import { XrpWallet } from "@okxweb3/coin-xrp"
-
-let wallet = new XrpWallet();
-let signParams = {
-    privateKey: seed2,
-    data: {
-        type: "transfer" ,
-        base: {
-            Account:address2,
-            Flags: 0,
-            Fee:"12",
-            Sequence:5779442,
-            LastLedgerSequence: 5786248
-        },
-        data: {
-            Destination:address1,
-            Amount: {
-                currency: "USD",
-                issuer: address2,
-                value:"1.23",
-            }
-        }
-    }
-}
-let tx = await wallet.signTransaction(signParams)
-```
-
-#### Sign Message
-
-```
- const msg = {
-            messageId: "123",
-            url: "",
-            title: "",
-            favicon: "",
-            message: "",
-        }
-const sig = await wallet.signMessage({
-    privateKey: "003BA2B1DB9231EEEB6F85EEEF0B4F71B493DBDC315E6458480B378D73FAFA1398",
-    data: msg,
-})
-```
-
-
-## License
-
-[MPL-2.0](<https://tldrlegal.com/license/mozilla-public-license-2.0-(mpl-2)>)
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); retain any package-specific license files and dependency notices. Historical README license labels are not resolved by this rewrite. Other documents may retain old package names, APIs or protocol-level claims; source wins when they conflict, and non-README corrections are separate work.

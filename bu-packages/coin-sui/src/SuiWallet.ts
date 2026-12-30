@@ -17,7 +17,6 @@ import {
     ValidPrivateKeyParams,
     ValidPrivateKeyData,
     SignCommonMsgParams,
-    buildCommonSignMsg,
     SignType,
     InvalidPrivateKeyError,
     ValidAddressError,
@@ -34,6 +33,16 @@ import {
     tryDecodeSuiPrivateKey,
     isValidSuiAddress,
 } from './index';
+import { buildPayV2Transaction, PayV2Transaction } from './transaction';
+
+export {
+    ValidDuringParams,
+    CoinRef,
+    PayV2Transaction,
+    SUI_GENESIS_TESTNET,
+    SUI_GENESIS_MAINNET,
+    MIN_GAS_BUDGET,
+} from './transaction';
 
 export interface PaySuiTransaction {
     /**
@@ -53,18 +62,31 @@ export interface PaySuiTransaction {
 
 export const SUI_PRIVATE_KEY_PREFIX = 'suiprivkey';
 
-export type SuiTransactionType = 'raw' | 'paySUI';
+export type SuiTransactionType = 'raw' | 'paySUI' | 'payV2';
 
 export type SuiSignData = {
     type: SuiTransactionType;
-    data: string | PaySuiTransaction;
+    data: string | PaySuiTransaction | PayV2Transaction;
 };
 
+
 export class SuiWallet extends BaseWallet {
+    /**
+     * Derives the BIP44 HD path for Sui at the given account index.
+     *
+     * @param param - Derivation parameters
+     * @param param.index - Account index (0-based); required
+     * @returns BIP44 path string, e.g. "m/44'/784'/0'/0'/0'"
+     */
     async getDerivedPath(param: GetDerivedPathParam): Promise<any> {
         return `m/44'/784'/${param.index}'/0'/0'`;
     }
 
+    /**
+     * Generates a random Ed25519 private key encoded in Sui Bech32 format.
+     *
+     * @returns Bech32-encoded Sui private key string prefixed with "suiprivkey"
+     */
     async getRandomPrivateKey(): Promise<any> {
         try {
             const privateKeyHex = signUtil.ed25519.ed25519_getRandomPrivateKey(
@@ -77,6 +99,14 @@ export class SuiWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Derives an Ed25519 private key from a mnemonic and HD path, encoded in Sui Bech32 format.
+     *
+     * @param param - Derivation parameters
+     * @param param.mnemonic - BIP39 mnemonic phrase; required
+     * @param param.hdPath - BIP44 derivation path (e.g. "m/44'/784'/0'/0'/0'"); required
+     * @returns Bech32-encoded Sui private key string prefixed with "suiprivkey"
+     */
     async getDerivedPrivateKey(param: DerivePriKeyParams): Promise<any> {
         try {
             const privateKeyHex =
@@ -92,6 +122,13 @@ export class SuiWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Derives the Sui address and public key from a private key.
+     *
+     * @param param - Address generation parameters
+     * @param param.privateKey - Bech32-encoded Sui private key (suiprivkey1…) or hex-encoded Ed25519 private key; required
+     * @returns Object with `address` (0x-prefixed Sui address) and `publicKey` (hex-encoded Ed25519 public key)
+     */
     getNewAddress(param: NewAddressParams): Promise<any> {
         try {
             const address = getAddressFromPrivate(
@@ -107,6 +144,13 @@ export class SuiWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Validates whether a private key is a valid Sui private key.
+     *
+     * @param param - Validation parameters
+     * @param param.privateKey - Bech32-encoded Sui private key (suiprivkey1…) or hex-encoded Ed25519 private key; required
+     * @returns Object with `isValid` (boolean) and `privateKey` (the original input string)
+     */
     async validPrivateKey(param: ValidPrivateKeyParams): Promise<any> {
         let isValid = true;
         try {
@@ -121,6 +165,15 @@ export class SuiWallet extends BaseWallet {
         return Promise.resolve(data);
     }
 
+    /**
+     * Signs an arbitrary message with Ed25519 for Sui identity verification (e.g. wallet ownership proofs).
+     *
+     * @param params - Signing parameters
+     * @param params.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars) or Bech32 `suiprivkey1…` string
+     * @param params.message - Arbitrary message payload (e.g. `{ walletId: '123456789' }` or `{ text: 'Hello World' }`)
+     * @param params.signType - Optional signing algorithm override; defaults to `SignType.ED25519`
+     * @returns Base64-encoded Ed25519 signature string
+     */
     async signCommonMsg(params: SignCommonMsgParams): Promise<any> {
         const pri = tryDecodeSuiPrivateKey(params.privateKey);
         return super.signCommonMsg({
@@ -132,6 +185,16 @@ export class SuiWallet extends BaseWallet {
         });
     }
 
+    /**
+     * Signs a Sui personal message (off-chain) with Ed25519.
+     * The input must be a raw byte payload as `Uint8Array`; the result includes the intent-prefixed
+     * Sui signature suitable for `sui_verifyPersonalMessage`.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars) or Bech32 `suiprivkey1…` string
+     * @param param.data - Raw message bytes as `Uint8Array` (e.g. `base.toUtf8('hello world')`)
+     * @returns Base64-encoded Sui personal-message signature string
+     */
     async signMessage(param: SignTxParams): Promise<string> {
         if (!param.privateKey) {
             return Promise.reject(`${InvalidPrivateKeyError}: cannot be empty`);
@@ -162,6 +225,26 @@ export class SuiWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Builds and signs a Sui transaction block with Ed25519.
+     *
+     * Supports three transaction types via `param.data.type`:
+     * - `'raw'`: Signs a pre-serialized `TransactionBlock` passed as a base64 string.
+     * - `'paySUI'`: Legacy SUI transfer using explicit coin objects. Splits from the gas coin and
+     *   transfers to recipient. Requires at least one entry in `inputCoins`.
+     * - `'payV2'`: SIP-58 unified transfer with auto coin/balance resolution. Supports SUI and
+     *   non-SUI token transfers, gasless (sponsored) mode, and dry-run (`amount='0'`).
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars) or Bech32 `suiprivkey1…` string
+     * @param param.data - `SuiSignData` object with `type` and `data` fields
+     * @param param.data.type - Transaction type: `'raw'` | `'paySUI'` | `'payV2'`
+     * @param param.data.data - For `'raw'`: base64-encoded serialized `TransactionBlock` bytes.
+     *   For `'paySUI'`: `PaySuiTransaction` with `inputCoins`, `recipient`, `amount` (MIST string),
+     *   `gasBudget` (MIST string), `gasPrice` (MIST string), and optional `epoch`.
+     *   For `'payV2'`: `PayV2Transaction` — see SUI.md §5 for the full field specification.
+     * @returns `{ transactionBlockBytes: string, signature: string }` — both base64-encoded
+     */
     async signTransaction(param: SignTxParams): Promise<any> {
         try {
             if (!param.privateKey) {
@@ -172,59 +255,73 @@ export class SuiWallet extends BaseWallet {
                 base.fromHex(tryDecodeSuiPrivateKey(param.privateKey))
             );
             const signer = new RawSigner(keyPair);
-            if (data.type == 'raw') {
-                const s = data.data as string;
-                const d = base.fromBase64(s);
-                const signedTransaction = signer.signTransactionBlock({
-                    transactionBlock: d,
-                });
-                return Promise.resolve(signedTransaction);
-            } else if (data.type == 'paySUI') {
-                const tx = new TransactionBlock();
-                const s = data.data as PaySuiTransaction;
-                if (s.inputCoins == undefined || s.inputCoins.length == 0) {
+            switch (data.type) {
+                case 'raw': {
+                    const s = data.data as string;
+                    const d = base.fromBase64(s);
+                    return signer.signTransactionBlock({
+                        transactionBlock: d,
+                    });
+                }
+                case 'paySUI': {
+                    const s = data.data as PaySuiTransaction;
+                    if (!s.inputCoins || s.inputCoins.length === 0) {
+                        return Promise.reject(SignTxError);
+                    }
+                    const validation = await this.validAddress({
+                        address: s.recipient,
+                    });
+                    if (!validation.isValid) {
+                        return Promise.reject(ValidAddressError);
+                    }
+                    const tx = new TransactionBlock();
+                    tx.setGasPrice(BigInt(s.gasPrice));
+                    tx.setGasBudget(BigInt(s.gasBudget));
+                    if (s.epoch != null) {
+                        tx.setExpiration({ Epoch: s.epoch });
+                    }
+                    tx.setGasPayment(s.inputCoins);
+                    const sender = await signer.getAddress();
+                    tx.setSender(sender);
+                    const coin = tx.splitCoins(tx.gas, [
+                        tx.pure(BigInt(s.amount)),
+                    ]);
+                    tx.transferObjects([coin], tx.pure(s.recipient));
+                    const transactionBlock = await tx.build();
+                    return signer.signTransactionBlock({
+                        transactionBlock,
+                    });
+                }
+                case 'payV2': {
+                    const s = data.data as PayV2Transaction;
+                    const validation = await this.validAddress({
+                        address: s.recipient,
+                    });
+                    if (!validation.isValid) {
+                        return Promise.reject(ValidAddressError);
+                    }
+                    const sender = await signer.getAddress();
+                    const tx = buildPayV2Transaction(s, sender);
+                    const transactionBlock = await tx.build();
+                    return signer.signTransactionBlock({
+                        transactionBlock,
+                    });
+                }
+                default:
                     return Promise.reject(SignTxError);
-                }
-                // Validate recipient address
-                const validation = await this.validAddress({
-                    address: s.recipient,
-                });
-                if (!validation.isValid) {
-                    return Promise.reject(ValidAddressError);
-                }
-                tx.setGasPrice(BigInt(s.gasPrice));
-                tx.setGasBudget(BigInt(s.gasBudget));
-                if (s.epoch) {
-                    tx.setExpiration({ Epoch: s.epoch });
-                }
-                tx.setGasPayment(s.inputCoins);
-                return signer
-                    .getAddress()
-                    .then((sender) => {
-                        tx.setSender(sender);
-                        const coin = tx.splitCoins(tx.gas, [
-                            tx.pure(BigInt(s.amount)),
-                        ]);
-                        tx.transferObjects([coin], tx.pure(s.recipient));
-                        return tx
-                            .build()
-                            .then((transactionBlock) => {
-                                const signedTransaction =
-                                    signer.signTransactionBlock({
-                                        transactionBlock: transactionBlock,
-                                    });
-                                return Promise.resolve(signedTransaction);
-                            })
-                            .catch((err) => Promise.reject(err));
-                    })
-                    .catch((err) => Promise.reject(err));
             }
-            return Promise.reject(SignTxError);
         } catch (e) {
             return Promise.reject(SignTxError);
         }
     }
 
+    /**
+     * Validates whether a string is a valid Sui address.
+     *
+     * @param param - Validation parameters
+     * @param param.address - Sui address to validate (0x-prefixed 32-byte hex string); required
+     * @returns Object with `isValid` (boolean) and `address` (the original input string)
+     */
     validAddress(param: ValidAddressParams): Promise<any> {
         const isValid = isValidSuiAddress(param.address);
 

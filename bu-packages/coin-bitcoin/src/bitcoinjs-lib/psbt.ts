@@ -1,6 +1,11 @@
 /**
  * The following methods are based on `bitcoinjs`, thanks for their work
  * https://github.com/bitcoinjs/bitcoinjs-lib
+ *
+ * Unisat-patch alignment: lines marked `// unisat-patch` disable the
+ * literal pubkey-in-script checks (verify/sign/tapLeaf filter) to allow
+ * tweaked-signer keys that may not appear directly in the script.
+ * Mirrors: https://github.com/unisat-wallet/wallet-utils/blob/7a17365dc086eb7460bcbff01bd3cbd4885b3b7b/patches/bitcoinjs-lib%2B6.1.6.patch
  */
 import {Psbt as PsbtBase} from './bip174/psbt';
 import * as varuint from './bip174/converter/varint';
@@ -46,6 +51,7 @@ import {
     isP2WPKH,
     isP2WSHScript,
     isP2SHScript,
+    isP2TR,
 } from './psbt/psbtutils';
 import {signUtil} from '@okxweb3/crypto-lib';
 import {base} from '@okxweb3/coin-base';
@@ -581,7 +587,7 @@ export class Psbt {
             sighashCache = sig.hashType;
             hashCache = hash;
             scriptCache = script;
-            checkScriptForPubkey(pSig.pubkey, script, 'verify');
+            // checkScriptForPubkey(pSig.pubkey, script, 'verify'); // unisat-patch
             results.push(validator(pSig.pubkey, hash, sig.signature));
         }
         return results.every(res => res === true);
@@ -618,14 +624,16 @@ export class Psbt {
 
         if (!allHashses.length) throw new Error('No signatures for this pubkey');
 
-        const tapKeyHash = allHashses.find(h => !!h.leafHash);
+        const tapKeyHash = allHashses.find(h => !h.leafHash);
+        let validationResultCount = 0;
         if (tapKeySig && tapKeyHash) {
             const isValidTapkeySig = validator(
                 tapKeyHash.pubkey,
                 tapKeyHash.hash,
-                tapKeySig,
+                trimTaprootSig(tapKeySig),
             );
             if (!isValidTapkeySig) return false;
+            validationResultCount++;
         }
 
         if (tapScriptSig) {
@@ -635,14 +643,15 @@ export class Psbt {
                     const isValidTapScriptSig = validator(
                         tapSig.pubkey,
                         tapSigHash.hash,
-                        tapSig.signature,
+                        trimTaprootSig(tapSig.signature),
                     );
                     if (!isValidTapScriptSig) return false;
+                    validationResultCount++;
                 }
             }
         }
 
-        return true;
+        return validationResultCount > 0;
     }
 
     signAllInputsHD(
@@ -1680,7 +1689,7 @@ export function getHashAndSighashType(
         false,
         sighashTypes,
     );
-    checkScriptForPubkey(pubkey, script, 'sign');
+    // checkScriptForPubkey(pubkey, script, 'sign'); // unisat-patch
     return {
         hash,
         sighashType,
@@ -1789,6 +1798,15 @@ function getHashForSig(
     };
 }
 
+function getPrevoutTaprootKey(
+    inputIndex: number,
+    input: PsbtInput,
+    cache: PsbtCache,
+): Buffer | null {
+    const {script} = getScriptAndAmountFromUtxo(inputIndex, input, cache);
+    return isP2TR(script) ? script.subarray(2, 34) : null;
+}
+
 function getAllTaprootHashesForSig(
     inputIndex: number,
     input: PsbtInput,
@@ -1797,8 +1815,10 @@ function getAllTaprootHashesForSig(
 ): { pubkey: Buffer; hash: Buffer; leafHash?: Buffer }[] {
     const allPublicKeys = [];
     if (input.tapInternalKey) {
-        const outputKey = tweakInternalPubKey(inputIndex, input);
-        allPublicKeys.push(outputKey);
+        const key = getPrevoutTaprootKey(inputIndex, input, cache);
+        if (key) {
+            allPublicKeys.push(key);
+        }
     }
 
     if (input.tapScriptSig) {
@@ -1835,7 +1855,7 @@ function getTaprootHashesForSig(
 
     const hashes = [];
     if (input.tapInternalKey && !tapLeafHashToSign) {
-        const outputKey = tweakInternalPubKey(inputIndex, input);
+        const outputKey = getPrevoutTaprootKey(inputIndex, input, cache) || Buffer.from([]);
         if (toXOnly(pubkey).equals(outputKey)) {
             const tapKeyHash = unsignedTx.hashForWitnessV1(
                 inputIndex,
@@ -1848,7 +1868,7 @@ function getTaprootHashesForSig(
     }
 
     const tapLeafHashes = (input.tapLeafScript || [])
-        // .filter(tapLeaf => pubkeyInScript(pubkey, tapLeaf.script))
+        // .filter(tapLeaf => pubkeyInScript(pubkey, tapLeaf.script)) // unisat-patch
         .map(tapLeaf => {
             const hash = tapleafHash({
                 output: tapLeaf.script,
@@ -1864,7 +1884,7 @@ function getTaprootHashesForSig(
                 inputIndex,
                 signingScripts,
                 values,
-                Transaction.SIGHASH_DEFAULT,
+                sighashType,
                 tapLeaf.hash,
             );
 
@@ -2359,4 +2379,8 @@ function classifyScript(script: Buffer): ScriptType {
 
 function range(n: number): number[] {
     return [...Array(n).keys()];
+}
+
+function trimTaprootSig(sig: Buffer): Buffer {
+    return sig.length === 65 ? sig.subarray(0, 64) : sig;
 }

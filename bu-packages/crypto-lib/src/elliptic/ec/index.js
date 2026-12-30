@@ -86,7 +86,18 @@ EC.prototype.genKeyPair = function genKeyPair(options) {
 };
 
 EC.prototype._truncateToN = function _truncateToN(msg, truncOnly) {
-  var delta = msg.byteLength() * 8 - this.n.bitLength();
+  // Preserve the encoded width before BN drops leading zero bytes. BN/number
+  // inputs have no external width and retain their numeric representation.
+  var byteLength;
+  if (typeof msg === 'string') {
+    byteLength = Math.ceil(msg.replace(/\s+/g, '').replace(/^[+-]/, '').length / 2);
+  } else if (!BN.isBN(msg) && msg && typeof msg.length === 'number') {
+    byteLength = msg.length;
+  }
+  msg = new BN(msg, 16);
+  // BN.length counts limbs, so BN inputs must use their numerical byte width.
+  if (byteLength === undefined) byteLength = msg.byteLength();
+  var delta = byteLength * 8 - this.n.bitLength();
   if (delta > 0)
     msg = msg.ushrn(delta);
   if (!truncOnly && msg.cmp(this.n) >= 0)
@@ -111,7 +122,7 @@ EC.prototype.sign = function sign(msg, key, enc, options) {
   }
 
   key = this.keyFromPrivate(key, enc);
-  msg = this._truncateToN(new BN(msg, 16));
+  msg = this._truncateToN(msg);
 
   // Would fail further checks, but let's make the error message clear
   assert(!msg.isNeg(), 'Can not sign a negative message');
@@ -139,9 +150,10 @@ EC.prototype.sign = function sign(msg, key, enc, options) {
   var ns1 = this.n.sub(new BN(1));
 
   for (var iter = 0; ; iter++) {
-    var k = options.k ?
-      options.k(iter) :
-      new BN(drbg.generate(this.n.byteLength()));
+    // The nonce is always derived deterministically via RFC 6979 (HMAC-DRBG).
+    // A caller-supplied nonce override is intentionally not honoured: a reused or
+    // low-entropy nonce leaks the private key, and this hook has no production use.
+    var k = drbg.generate(this.n.byteLength());
     k = this._truncateToN(k, true);
     if (k.cmpn(1) <= 0 || k.cmp(ns1) >= 0)
       continue;
@@ -174,9 +186,17 @@ EC.prototype.sign = function sign(msg, key, enc, options) {
 };
 
 EC.prototype.verify = function verify(msg, signature, key, enc) {
-  msg = this._truncateToN(new BN(msg, 16));
-  key = this.keyFromPublic(key, enc);
-  signature = new Signature(this.curve, signature, 'hex');
+  try {
+    msg = this._truncateToN(msg);
+    if (msg.isNeg()) return false;
+    key = this.keyFromPublic(key, enc);
+    if (!key.validate().result) return false;
+    signature = new Signature(this.curve, signature, 'hex');
+  } catch (err) {
+    // Malformed messages, signatures or public keys can throw during parsing.
+    // Reject them with false to preserve the boolean verification contract.
+    return false;
+  }
 
   // Perform primitive values validation
   var r = signature.r;
@@ -218,7 +238,7 @@ EC.prototype.recoverPubKey = function(msg, signature, j, enc) {
   signature = new Signature(this.curve, signature, enc);
 
   var n = this.n;
-  var e = new BN(msg);
+  var e = this._truncateToN(msg);
   var r = signature.r;
   var s = signature.s;
 

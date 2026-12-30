@@ -195,7 +195,7 @@ export class RunesMainInscriptionTool {
             txWitness.push(emptySignature);
             txWitness.push(inscriptionTxCtxData.inscriptionScript);
             txWitness.push(emptyControlBlockWitness);
-            const fee = Math.floor(
+            const fee = Math.ceil(
                 (tx.byteLength() +
                     Math.floor((vectorSize(txWitness) + 2 + 3) / 4)) *
                     revealFeeRate
@@ -266,7 +266,7 @@ export class RunesMainInscriptionTool {
             commitTxPrevOutputList.map((a) => a.address),
             network
         );
-        const fee = Math.floor(vsize * commitFeeRate);
+        const fee = Math.ceil(vsize * commitFeeRate);
         const changeAmount =
             totalSenderAmount - totalRevealPrevOutputValue - fee;
         if (changeAmount >= minChangeValue) {
@@ -282,7 +282,7 @@ export class RunesMainInscriptionTool {
                 commitTxPrevOutputList.map((a) => a.address),
                 network
             );
-            const feeWithoutChange = Math.floor(
+            const feeWithoutChange = Math.ceil(
                 vsizeWithoutChange * commitFeeRate
             );
             if (

@@ -1,4 +1,6 @@
-import { ec } from '../src/elliptic'
+import { ec, eddsa } from '../src/elliptic'
+import BN from 'bn.js'
+import * as util from 'util'
 import * as api from '../src/bip32/api'
 import * as stark from '../src/signutil/schnorr/stark'
 import * as modular from '../src/signutil/schnorr/abstract/modular'
@@ -223,4 +225,85 @@ describe('Coverage Enhancement Tests', () => {
       expect(result).toBeDefined()
     })
   })
-}) 
+})
+
+describe('Elliptic hardening', () => {
+  const privHex = '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
+
+  test('ignores a custom nonce and derives one per message', () => {
+    const secp = new (ec as any)('secp256k1')
+    const key = secp.keyFromPrivate(privHex)
+    const msg1 = Array(32).fill(1)
+    const msg2 = Array(32).fill(2)
+    const constK = () => new BN(2)
+    const r1 = secp.sign(msg1, key, { k: constK, canonical: true }).r.toString(16)
+    const r2 = secp.sign(msg2, key, { k: constK, canonical: true }).r.toString(16)
+    expect(r1).not.toEqual(r2)
+  })
+
+  test('does not register P-192 or P-224', () => {
+    expect(() => new (ec as any)('p192')).toThrow('Unknown curve p192')
+    expect(() => new (ec as any)('p224')).toThrow('Unknown curve p224')
+    expect(() => new (ec as any)('secp256k1')).not.toThrow()
+    expect(() => new (ec as any)('p256')).not.toThrow()
+  })
+
+  test('redacts EC private keys from inspect output', () => {
+    const secp = new (ec as any)('secp256k1')
+    const key = secp.keyFromPrivate(privHex)
+    const s = key.inspect()
+    expect(s).not.toContain(privHex)
+    expect(s).toContain('redacted')
+    expect(util.inspect(key)).toContain('redacted')
+  })
+
+  test('redacts Ed25519 secrets from inspect output', () => {
+    const ed = new (eddsa as any)('ed25519')
+    const secretHex = 'ab'.repeat(32)
+    const key = ed.keyFromSecret(secretHex)
+    expect(key.getSecret('hex')).toEqual(secretHex)
+    expect(util.inspect(key)).toContain('redacted')
+  })
+
+  test('redacts EC private keys from JSON output', () => {
+    const secp = new (ec as any)('secp256k1')
+    const key = secp.keyFromPrivate(privHex)
+    const serialized = JSON.stringify({ ctx: { key }, msg: 'signing failed' })
+    expect(serialized).not.toContain(privHex)
+    expect(serialized).toContain('redacted')
+    expect(key.getPrivate('hex')).toEqual(privHex)
+  })
+
+  test('redacts Ed25519 secrets from JSON output', () => {
+    const ed = new (eddsa as any)('ed25519')
+    const secretHex = 'ab'.repeat(32)
+    const key = ed.keyFromSecret(secretHex)
+    const serialized = JSON.stringify({ key })
+    expect(serialized).not.toContain(secretHex)
+    expect(serialized).toContain('redacted')
+  })
+
+  test('rejects off-curve points from JSON', () => {
+    const secp = new (ec as any)('secp256k1')
+    const curve = secp.curve
+    expect(() => curve.pointFromJSON(['01', '01'], false)).toThrow(/not on curve/)
+    const g = curve.g
+    const json = [g.getX().toString(16), g.getY().toString(16)]
+    expect(() => curve.pointFromJSON(json, false)).not.toThrow()
+  })
+
+  test('rejects off-curve uncompressed points', () => {
+    const secp = new (ec as any)('secp256k1')
+    const curve = secp.curve
+    const g = curve.g
+    const x = g.getX().toString(16, 2)
+    const y = g.getY().toString(16, 2)
+
+    expect(() => curve.decodePoint('04' + x + y, 'hex')).not.toThrow()
+    expect(() => secp.keyFromPublic('04' + x + y, 'hex')).not.toThrow()
+
+    const badY = y.slice(0, -2) + (y.endsWith('ff') ? '00' : 'ff')
+    expect(() => curve.decodePoint('04' + x + badY, 'hex')).toThrow(/not on curve/)
+    expect(() => secp.keyFromPublic('04' + x + badY, 'hex')).toThrow(/not on curve/)
+  })
+})
