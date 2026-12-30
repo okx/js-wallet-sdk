@@ -1,0 +1,105 @@
+{
+  "version": 2,
+  "sender": "0xc82cc24e6bb2e4a10c6ea671e7b24571c776f36ddefc894e2756a471efe1cb03",
+  "expiration": {
+    "Validity": {
+      "minEpoch": "1330",
+      "maxEpoch": "1331",
+      "minTimestamp": null,
+      "maxTimestamp": null,
+      "chain": "4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S",
+      "nonce": 1257566994,
+      "allowedProposers": {
+        "epoch": "1330",
+        "proposers": [
+          1,
+          3,
+          65
+        ]
+      }
+    }
+  },
+  "gasData": {
+    "budget": "4083152",
+    "price": "100",
+    "owner": "0xc82cc24e6bb2e4a10c6ea671e7b24571c776f36ddefc894e2756a471efe1cb03",
+    "payment": []
+  },
+  "inputs": [
+    {
+      "Object": {
+        "SharedObject": {
+          "objectId": "0x0000000000000000000000000000000000000000000000000000000000000009",
+          "initialSharedVersion": "332139966",
+          "mutable": true
+        }
+      }
+    },
+    {
+      "Pure": {
+        "bytes": "Cg=="
+      }
+    },
+    {
+      "Pure": {
+        "bytes": "FPXCi5jj03P5BP6k51tBL4871AJ7"
+      }
+    },
+    {
+      "Object": {
+        "ImmOrOwnedObject": {
+          "objectId": "0x597cb09341623148c0d803f9b55184872a38ce8e10ba1b2d30072b18f72b62ef",
+          "version": "1122591994",
+          "digest": "J6KBoRtyFs8u8UPQKXHNq9rhJ3EViUUbVbQY8XWZGnrL"
+        }
+      }
+    },
+    {
+      "Pure": {
+        "bytes": "/D0BAAAAAAA="
+      }
+    }
+  ],
+  "commands": [
+    {
+      "SplitCoins": {
+        "coin": {
+          "Input": 3
+        },
+        "amounts": [
+          {
+            "Input": 4
+          }
+        ]
+      }
+    },
+    {
+      "MoveCall": {
+        "package": "0x000000000000000000000000000000000000000000000000000000000000000b",
+        "module": "bridge",
+        "function": "send_token",
+        "typeArguments": [
+          "0x375f70cf2ae4c00bf37117d0c85a2c71545e6ee05c4a5c7d282cd66a4504b068::usdt::USDT"
+        ],
+        "arguments": [
+          {
+            "Input": 0
+          },
+          {
+            "Input": 1
+          },
+          {
+            "Input": 2
+          },
+          {
+            "NestedResult": [
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "digest": "4jUr7AENEx4f4gUhHnZVbWiJcSChZtvL2kKYXnFBjBAA"
+}

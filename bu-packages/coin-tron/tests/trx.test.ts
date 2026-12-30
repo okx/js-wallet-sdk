@@ -36,6 +36,8 @@ import {
     verifySignature,
     verifySignatureV2,
 } from '../src';
+import { signUtil } from '@okxweb3/crypto-lib';
+import { protocol } from '../src/lib/protobuf/tron';
 
 describe('TrxWallet', () => {
     let wallet: TrxWallet;
@@ -655,6 +657,288 @@ describe('TrxWallet', () => {
     });
 });
 
+describe('Recoverable message signature compatibility', () => {
+    // Dedicated test key 1; these fixed signatures also cover both recovery IDs.
+    const expectedAddress = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
+    const message =
+        '879a053d4800c6354e76c7985a865d2922c82fb5b3f4577b2fe08b998954f2e0';
+    const vectors = [
+        {
+            name: 'TRON hex v=28',
+            type: 'hex' as const,
+            message,
+            header: true,
+            signature:
+                '0x470e7463dce7e20131937d171955bb929a8d6186c0b2e4156d085c7a3269069a5c22e5c44eb7cd18d6a865c10ea03188f3b07533030f9d18db2af81c3fd280811c',
+        },
+        {
+            name: 'Ethereum header v=27',
+            type: 'hex' as const,
+            message,
+            header: false,
+            signature:
+                '0xe33be2c29f68e341e8f89d654778c8c827bf3479dd3d3e240e14276edb8024b20f870bbf64d8f88fbc6f76f0e254fa10255f0c18497827f1ae11c0356bbf738a1b',
+        },
+        {
+            name: 'V2 v=28',
+            type: 'v2' as const,
+            message: 'hello world',
+            header: true,
+            signature:
+                '0x0dc0b53d525e0103a6013061cf18e60cf158809149f2b8994a545af65a7004cb1eeaff560e801ab51b28df5d42549aa024c2aa7e9d34de1e01294b9afb5e6c7e1c',
+        },
+        {
+            name: 'V2 v=27',
+            type: 'v2' as const,
+            message: 'hello',
+            header: true,
+            signature:
+                '0x1eb45a12a27653b832e450d0fc72b86e70b899fe7bcd2c573144f96d8c84aec72ad5057fa7ab80054ee06851b8209ce1957b45f6668c753247976cecad05109c1b',
+        },
+    ];
+
+    test.each(vectors)(
+        'verifySignature recovers fixed address and compact arguments for $name',
+        (vector) => {
+            const recover = jest.spyOn(signUtil.secp256k1, 'recover');
+            try {
+                const verify =
+                    vector.type === 'v2' ? verifySignatureV2 : verifySignature;
+                expect(
+                    verify(vector.message, vector.signature, vector.header)
+                ).toBe(expectedAddress);
+                expect(recover).toHaveBeenCalledTimes(1);
+                const [compact, recid, digest, compress] =
+                    recover.mock.calls[0];
+                expect(compact.length).toBe(64);
+                expect(base.toHex(compact)).toBe(vector.signature.slice(2, -2));
+                expect(recid).toBe(
+                    parseInt(vector.signature.slice(-2), 16) - 27
+                );
+                const header =
+                    vector.type === 'v2'
+                        ? `\x19TRON Signed Message:\n${vector.message.length}${vector.message}`
+                        : `${
+                              vector.header
+                                  ? '\x19TRON Signed Message:\n32'
+                                  : '\x19Ethereum Signed Message:\n32'
+                          }`;
+                const bytes =
+                    vector.type === 'v2'
+                        ? Buffer.from(header, 'utf-8')
+                        : Buffer.concat([
+                              Buffer.from(header),
+                              base.fromHex(vector.message),
+                          ]);
+                expect(Buffer.from(digest)).toEqual(
+                    Buffer.from(base.keccak256(bytes))
+                );
+                expect(compress).toBe(false);
+                expect(
+                    verify(
+                        vector.message,
+                        vector.signature.slice(2),
+                        vector.header
+                    )
+                ).toBe(expectedAddress);
+                expect(
+                    verify(
+                        vector.message,
+                        vector.signature.toUpperCase(),
+                        vector.header
+                    )
+                ).toBe(expectedAddress);
+            } finally {
+                recover.mockRestore();
+            }
+        }
+    );
+
+    const validSignature = vectors[0].signature;
+    const malformed = [
+        ['empty', ''],
+        ['prefix only', '0x'],
+        ['63 bytes', validSignature.slice(0, 128)],
+        ['64 bytes', validSignature.slice(0, -2)],
+        ['odd hex', validSignature.slice(0, -1)],
+        ['extra byte', validSignature + '00'],
+        ['extra bytes', validSignature + '001122'],
+        [
+            'invalid hex',
+            validSignature.slice(0, 20) + 'gg' + validSignature.slice(22),
+        ],
+        ['trailing whitespace', validSignature + ' '],
+        ['trailing newline', validSignature + '\n'],
+        ...['00', '01', '02', '1a', '1d', 'ff'].map((v) => [
+            `invalid v=${v}`,
+            validSignature.slice(0, -2) + v,
+        ]),
+    ];
+    test.each(malformed)(
+        'message verification rejects %s before recovery',
+        async (_name, signature) => {
+            const recover = jest.spyOn(signUtil.secp256k1, 'recover');
+            try {
+                expect(verifySignature(message, signature)).toBeNull();
+                expect(verifySignatureV2('hello world', signature)).toBeNull();
+                expect(recover).not.toHaveBeenCalled();
+                const wallet = new TrxWallet();
+                expect(
+                    await wallet.verifyMessage({
+                        data: { type: 'hex', message },
+                        signature,
+                        address: expectedAddress,
+                    })
+                ).toBe(false);
+                expect(
+                    await wallet.verifyMessage({
+                        data: { type: 'hex', message },
+                        signature,
+                    })
+                ).toBe(false);
+            } finally {
+                recover.mockRestore();
+            }
+        }
+    );
+
+    test.each([
+        ['zero r', '00'.repeat(32) + validSignature.slice(66)],
+        ['zero s', validSignature.slice(2, 66) + '00'.repeat(32) + '1c'],
+        ['overflow r', 'ff'.repeat(32) + validSignature.slice(66)],
+        ['overflow s', validSignature.slice(2, 66) + 'ff'.repeat(32) + '1c'],
+    ])(
+        'message verification rejects invalid scalars: %s',
+        async (_name, signature) => {
+            expect(verifySignature(message, signature)).toBeNull();
+            expect(verifySignatureV2('hello world', signature)).toBeNull();
+            expect(
+                await new TrxWallet().verifyMessage({
+                    data: { type: 'hex', message },
+                    signature,
+                    address: expectedAddress,
+                })
+            ).toBe(false);
+        }
+    );
+
+    test('verifyMessage rejects altered message and wrong address through real recovery', async () => {
+        const wallet = new TrxWallet();
+        expect(
+            await wallet.verifyMessage({
+                data: { type: 'hex', message: '00'.repeat(32) },
+                signature: validSignature,
+                address: expectedAddress,
+            })
+        ).toBe(false);
+        expect(
+            await wallet.verifyMessage({
+                data: { type: 'hex', message },
+                signature: validSignature,
+                address: 'TJUYRk7odiK3fvPRCGNu4cWGg7tCGHf7Jm',
+            })
+        ).toBe(false);
+        expect(verifySignatureV2('altered', vectors[2].signature)).not.toBe(
+            expectedAddress
+        );
+        expect(verifySignature(message, vectors[1].signature, true)).not.toBe(
+            expectedAddress
+        );
+    });
+});
+
+describe('Transaction verification error compatibility', () => {
+    const testKey = '0'.repeat(63) + '1';
+    const publicKey = base.toHex(getPubKeyFromPriKey(base.fromHex(testKey)));
+    function signedTransaction() {
+        return transfer(
+            {
+                fromAddress: 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC',
+                toAddress: 'TJUYRk7odiK3fvPRCGNu4cWGg7tCGHf7Jm',
+                amount: '1000000',
+                refBlockBytes: 'e05a',
+                refBlockHash: '66246a779650fe41',
+                expiration: 1700000060000,
+                timeStamp: 1700000000000,
+            },
+            testKey
+        ) as string;
+    }
+
+    test.each(['04' + '00'.repeat(64), '02' + 'ff'.repeat(32), '00'])(
+        'validSignedTransaction normalizes invalid public key %s',
+        (key) => {
+            expect(() =>
+                validSignedTransaction(signedTransaction(), key)
+            ).toThrow('signature error');
+        }
+    );
+
+    test('validSignedTransaction rejects mismatched key and damaged signature', () => {
+        const tx = signedTransaction();
+        const wrongKey = base.toHex(
+            getPubKeyFromPriKey(base.fromHex('0'.repeat(63) + '2'))
+        );
+        expect(() => validSignedTransaction(tx, wrongKey)).toThrow(
+            'signature error'
+        );
+        const decoded = protocol.Transaction.decode(base.fromHex(tx));
+        decoded.signature[0][0] ^= 1;
+        expect(() =>
+            validSignedTransaction(
+                base.toHex(protocol.Transaction.encode(decoded).finish()),
+                publicKey
+            )
+        ).toThrow('signature error');
+        decoded.signature = [];
+        expect(() =>
+            validSignedTransaction(
+                base.toHex(protocol.Transaction.encode(decoded).finish()),
+                publicKey
+            )
+        ).toThrow('signature error');
+        decoded.signature = [Buffer.alloc(66)];
+        expect(() =>
+            validSignedTransaction(
+                base.toHex(protocol.Transaction.encode(decoded).finish()),
+                publicKey
+            )
+        ).toThrow('signature error');
+    });
+
+    test.each(['throw', 'false'])(
+        'validSignedTransaction normalizes verifier %s without catching protobuf errors',
+        (mode) => {
+            const tx = signedTransaction();
+            const verify = jest
+                .spyOn(signUtil.secp256k1, 'verifyWithNoRecovery')
+                .mockImplementation(() => {
+                    if (mode === 'throw') throw new Error('pubkey error');
+                    return false;
+                });
+            try {
+                expect(() => validSignedTransaction(tx, publicKey)).toThrow(
+                    'signature error'
+                );
+                verify.mockClear();
+                expect(() =>
+                    validSignedTransaction('0a80', publicKey)
+                ).toThrow();
+                expect(verify).not.toHaveBeenCalled();
+                try {
+                    validSignedTransaction('0a80', publicKey);
+                } catch (error) {
+                    expect((error as Error).message).not.toBe(
+                        'signature error'
+                    );
+                }
+            } finally {
+                verify.mockRestore();
+            }
+        }
+    );
+});
+
 describe('sign message', () => {
     test('sign hex message test ', async () => {
         let wallet = new TrxWallet();
@@ -1253,7 +1537,7 @@ describe('Standalone Functions Branch Coverage', () => {
                 typeof signedTx === 'string' ? signedTx : signedTx.raw;
             expect(() =>
                 validSignedTransaction(txString, wrongPublicKey)
-            ).toThrow('pubkey error');
+            ).toThrow('signature error');
         });
     });
 

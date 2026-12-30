@@ -1,0 +1,22 @@
+{
+  "$schema": "https://fe.okg.com/api/gitlab/project/metadata/schema.json",
+  "scenes": [
+    "business"
+  ],
+  "types": [
+    "npm"
+  ],
+  "monorepo": {
+    "level": "workspace"
+  },
+  "maintainers": [
+    "yong.huang@okg.com",
+    "haotian.ju@okg.com",
+    "minmin.yan@okg.com",
+    "yi.lu1@okg.com",
+    "kaijie.liau@okg.com",
+    "wenzheng.yu@okg.com",
+    "jefferson.chu@okg.com",
+    "shuaishuai.si@okg.com"
+  ]
+}

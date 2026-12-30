@@ -1,6 +1,7 @@
 import * as elliptic from "../elliptic"
 const ec = new elliptic.ec('secp256k1')
 import { toHex } from '../lib/base';
+import { byteEqual } from './timing';
 
 import BN from "bn.js"
 
@@ -10,8 +11,15 @@ export type SignatureWithRecovery = {
 }
 
 export function  sign (message: Buffer, seckey: Buffer | Uint8Array, canonical: boolean = true): SignatureWithRecovery {
-    const sig = ec.sign(Array.from(message), Buffer.from(seckey), { canonical: canonical })
-    return { signature: sig.toBytes(), recovery: sig.recoveryParam }
+    // Operate on a private-key copy so it can be zeroized after use (the caller owns seckey).
+    const skCopy = Buffer.from(seckey)
+    try {
+        const sig = ec.sign(Array.from(message), skCopy, { canonical: canonical })
+        return { signature: sig.toBytes(), recovery: sig.recoveryParam }
+    } finally {
+        // Zeroize the duplicated private-key buffer so it does not linger on the heap.
+        skCopy.fill(0)
+    }
 }
 
 export function getV(message: Buffer, r: string, s: string, pubkey: Buffer, canonical: boolean = true): number {
@@ -32,13 +40,14 @@ export function verify(message: Buffer | Uint8Array, signature: Buffer | Uint8Ar
     if(p == null) {
         return false;
     }
-    return r.equals(p)
+    return byteEqual(r, p)
 }
 
 export function verifyWithNoRecovery(message: Buffer | Uint8Array, signature: Buffer | Uint8Array, publicKey: Buffer | Uint8Array): boolean {
+    if (signature.length !== 64) return false
     const p = loadPublicKey(publicKey)
     if(p == null) {
-        throw new Error('pubkey error');
+        return false;
     }
     const kp = ec.keyPair({ pub: { x: p.x, y: p.y } })
     const sigObj = { r: toHex(signature.slice(0, 32)), s: toHex(signature.slice(32, 64)) }
@@ -46,6 +55,7 @@ export function verifyWithNoRecovery(message: Buffer | Uint8Array, signature: Bu
 }
 
 export function recover (sig: Buffer | Uint8Array, recid: number, msg32: Buffer | Uint8Array, compress: boolean) {
+    if (sig.length !== 64) return null
     const sigObj = { r: Array.from(sig.slice(0, 32)), s: Array.from(sig.slice(32, 64)) }
 
     const sigr = new BN(sigObj.r)

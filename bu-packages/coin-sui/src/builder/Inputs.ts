@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+  any,
   array,
+  assert,
   boolean,
   Infer,
   integer,
@@ -15,11 +17,15 @@ import {
   ObjectId,
   SharedObjectRef,
   SuiObjectRef,
+  WithdrawFrom,
 } from '../types';
+import { TypeTagSerializer } from '../signers/txn-data-serializers/type-tag-serializer';
 import { builder } from './bcs';
+import { SuiAddressInput } from './utils';
 
 const ObjectArg = union([
   object({ ImmOrOwned: SuiObjectRef }),
+  object({ Receiving: SuiObjectRef }),
   object({
     Shared: object({
       objectId: string(),
@@ -31,10 +37,22 @@ const ObjectArg = union([
 
 export const PureCallArg = object({ Pure: array(integer()) });
 export const ObjectCallArg = object({ Object: ObjectArg });
+export const FundsWithdrawalCallArg = object({
+  FundsWithdrawal: object({
+    reservation: any(),
+    typeArg: any(),
+    withdrawFrom: any(),
+  }),
+});
 export type PureCallArg = Infer<typeof PureCallArg>;
 export type ObjectCallArg = Infer<typeof ObjectCallArg>;
+export type FundsWithdrawalCallArg = Infer<typeof FundsWithdrawalCallArg>;
 
-export const BuilderCallArg = union([PureCallArg, ObjectCallArg]);
+export const BuilderCallArg = union([
+  PureCallArg,
+  ObjectCallArg,
+  FundsWithdrawalCallArg,
+]);
 export type BuilderCallArg = Infer<typeof BuilderCallArg>;
 
 export const Inputs = {
@@ -51,6 +69,32 @@ export const Inputs = {
   SharedObjectRef(ref: SharedObjectRef): ObjectCallArg {
     return { Object: { Shared: ref } };
   },
+  FundsWithdrawal(
+    amount: bigint | string,
+    typeStr: string,
+    withdrawFrom: 'Sender' | 'Sponsor' | WithdrawFrom = 'Sender',
+  ): FundsWithdrawalCallArg {
+    const typeTag = TypeTagSerializer.parseFromStr(typeStr, true);
+    let source = typeof withdrawFrom === 'string' ? { [withdrawFrom]: null } : withdrawFrom;
+    if (typeof withdrawFrom !== 'string' && 'SenderAllowance' in withdrawFrom) {
+      const { funder, allowance } = withdrawFrom.SenderAllowance;
+      assert(funder, SuiAddressInput);
+      assert(allowance, SuiAddressInput);
+      source = {
+        SenderAllowance: {
+          funder: normalizeSuiAddress(funder),
+          allowance: normalizeSuiAddress(allowance),
+        },
+      };
+    }
+    return {
+      FundsWithdrawal: {
+        reservation: { MaxAmountU64: String(amount) },
+        typeArg: { Balance: typeTag },
+        withdrawFrom: source,
+      },
+    };
+  },
 };
 
 export function getIdFromCallArg(arg: ObjectId | ObjectCallArg) {
@@ -59,6 +103,9 @@ export function getIdFromCallArg(arg: ObjectId | ObjectCallArg) {
   }
   if ('ImmOrOwned' in arg.Object) {
     return arg.Object.ImmOrOwned.objectId;
+  }
+  if ('Receiving' in arg.Object) {
+    return arg.Object.Receiving.objectId;
   }
   return arg.Object.Shared.objectId;
 }

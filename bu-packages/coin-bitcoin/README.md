@@ -1,378 +1,74 @@
 # @okxweb3/coin-bitcoin
-Bitcoin SDK is used to interact with the Bitcoin Mainnet or Testnet, it contains various functions can be used to web3 wallet.
-The SDK not only support Bitcoin, it also supports following chains:
 
-- BTC
-- BSV
-- DOGE
-- LTC
-- TBTC
+Bitcoin UTXO construction/signing, PSBT and inscription helpers.
 
-## Getting Started
-**Installing BitCoin SDK**
-```shell
-npm install @okxweb3/coin-bitcoin
-```
+## Position and public entry
 
-## What Can BitCoin SDK Do
-```typescript
-- getMnemonic
-- getRandomPrivateKey
-- getDerivedPrivateKey 
-- getNewAddress
-- getAddressByPublicKey
-- validAddress
-- calcTxHash
-- signTransaction
-- validSignedTransaction 
-- signMessage
-- verifyMessage
-```
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
 
-## Using BitCoin SDK
+Current source manifest: `@okxweb3/coin-bitcoin` `2.4.16`; JavaScript entry `./dist/index.js` and declarations `./dist/index.d.ts`. Direct workspace dependencies: `@okxweb3/coin-base`. `@okxweb3/crypto-lib`, where declared, is an external dependency, not a local source package.
 
-### Get Private Key
-get random private key
-```typescript
-import { BtcWallet } from "@okxweb3/coin-bitcoin";
+The public entry exposes `BtcWallet` through its exports. Start at [wallet implementation](src/wallet/BtcWallet.ts) for the selected method, then follow its types and helper imports. Other public low-level exports have separate contracts; a protocol feature or dependency does not automatically become a wallet capability.
 
-let wallet = new BtcWallet()
-let privateKey = await wallet.getRandomPrivateKey();
-```
-get derived private key
-```typescript
-import { BtcWallet } from "@okxweb3/coin-bitcoin";
+## API and conventions
 
-let wallet = new BtcWallet()
-let mnemonic = await getMnemonic(128);
-let param = {
-  mnemonic: mnemonic,
-  hdPath: "m/44'/0'/0'/0/0"
-};
-let privateKey = await wallet.getDerivedPrivateKey(param);
-```
+| Topic | Current contract |
+| --- | --- |
+| Keys / addresses | Use network-matched WIF for wallet calls. Legacy/nested SegWit addresses use Base58Check; native SegWit uses Bech32 and Taproot uses Bech32m. getNewAddress returns address, publicKey and compressedPublicKey; Taproot publicKey is x-only. |
+| Derivation | `m/44'/0'/0'/0/{index} (legacy); segwitType selects 49/84/86`; use `getDerivedPath({ index })`, then `getDerivedPrivateKey({ mnemonic, hdPath })` in an appropriate secret-handling context |
+| Units / context | UTXO input/output amounts are integer satoshis (10^8 sat/BTC); feePerB is sat/vB. Number-typed fields require safe integers. Do not copy BTC/kB RPC fee values directly. |
+| Result | Ordinary keyed UTXO signing returns transaction hex. PSBT decode/build, inscription commit/reveal and MPC branches return different objects or intermediate material. |
 
-### Get New Address
-get new address from private key
-```typescript
-import { BtcWallet } from "@okxweb3/coin-bitcoin";
+### Capabilities and caller inputs
 
-let wallet = new BtcWallet()
+| Task | Entry / context |
+| --- | --- |
+| Standard wallets | BtcWallet, TBtcWallet, LtcWallet, DogeWallet, BchWallet, BsvWallet and UsdtWallet via wallet/index.ts; select the chain/network before deriving or signing |
+| Addresses / paths | Legacy, segwit_nested, segwit_native, segwit_taproot; getDerivedPath takes segwitType, not addressType. SEGWIT_NESTED maps to 84; SEGWIT_NESTED_49 explicitly maps to 49 |
+| UTXO signing / fee / validation | signTransaction, estimateFee, calcTxHash, validSignedTransaction; caller provides previous output amounts, scripts/addresses, change address and fee rate |
+| PSBT | BtcXrcTypes PSBT, PSBT_DECODE, MPC and key/script-path branches; psbtSign.ts holds specialized contracts |
+| Inscriptions | INSCRIBE and SRC20 branches build commit/reveal material with caller-provided previous outputs, content, fees and reveal destinations |
+| Runes / Atomicals | RUNE / RUNEMAIN / ARC20 route to RuneWallet / RuneMainWallet / AtomicalWallet; PSBT_RUNEMAIN is a distinct build branch |
+| Doginals | DogeWallet's own inscription branch; do not reuse Bitcoin selector or fees blindly |
+| Message / external signing | signMessage, verifyMessage and MPC/hardware methods have format-specific contracts; inspect the selected wallet |
 
-// legacy address
-let params: NewAddressParams = {
-  privateKey: "L22jGDH5pKE4WHb2m9r2MdiWTtGarDhTYRqMrntsjD5uCq5z9ahY"
-};
-let address = await wallet.getNewAddress(params);
+### Constraints
 
-// native segwit address
-let params2: NewAddressParams = {
-  privateKey: "L22jGDH5pKE4WHb2m9r2MdiWTtGarDhTYRqMrntsjD5uCq5z9ahY",
-  addressType: "segwit_native",
-};
-let address2 = await wallet.getNewAddress(params2);
+The SDK BtcXrcTypes enum is dispatch metadata, not Bitcoin consensus transaction version. The ordinary path defaults type to 0. Unknown address types can produce an empty address; validate configuration and result. Protocol token balances, indexer state, UTXO freshness and broadcast remain caller concerns. Advanced helpers are not proof that every BRC20/Runes/Atomicals operation is covered.
 
-// nested segwit address
-let params3: NewAddressParams = {
-  privateKey: "L22jGDH5pKE4WHb2m9r2MdiWTtGarDhTYRqMrntsjD5uCq5z9ahY",
-  addressType: "segwit_nested",
-};
-let address3 = await wallet.getNewAddress(params3);
+Wallet methods use shared parameter envelopes but chain-specific `data`. Read the method before invoking message, MPC or hardware paths: inherited `BaseWallet` placeholders can reject `NotImplementedError`. Validation objects contain `isValid` and are not bare booleans; inspect the exact method result. Rejections may be string constants or errors. Broadcast and chain acceptance must be confirmed separately from producing signing material.
 
-// taproot segwit address
-let params4: NewAddressParams = {
-  privateKey: "L22jGDH5pKE4WHb2m9r2MdiWTtGarDhTYRqMrntsjD5uCq5z9ahY",
-  addressType: "segwit_taproot",
-};
-let address4 = await wallet.getNewAddress(params4);
-```
+## Advanced navigation
 
-get new address from public key
-```typescript
-import { BtcWallet } from "@okxweb3/coin-bitcoin";
+[Wallet exports](src/wallet/index.ts) · [BtcXrcTypes](src/common.ts) · [UTXO / request types](src/type.ts) · [PSBT implementation](src/psbtSign.ts) · [Inscription implementation](src/inscribe.ts) · [Runes guide](doc/rune.md) · [Atomicals guide](doc/atomical.md)
 
-let wallet = new BtcWallet()
-let params5 = {
-    publicKey: "03052b16e71e4413f24f8504c3b188b7edebf97b424582877e4993ef9b23d0f045",
-    addressType: "segwit_taproot",
+These detailed protocol guides are existing non-README context and may retain historical examples. A commit/reveal builder needs `commitTxPrevOutputList`, inscription/rune content, reveal destinations, change address and explicit fee context; previous output keys must come from protected caller inputs. Use the type-specific request declarations and tests before assembling a payload. Doginals live in [DogeWallet](src/wallet/DogeWallet.ts), SRC20 in [src20.ts](src/src20.ts), Runes in [RuneMainWallet](src/wallet/RuneMainWallet.ts). Do not copy unrelated network WIFs or infer token operations from the protocol name.
+
+## Minimal use
+
+This Node.js consuming-project example checks a caller-supplied address only. Set `WALLET_ADDRESS` to an address in this package's supported format/network. The intended manifest package/version must already be resolvable; installation availability and browser compatibility are not verified here. It does not create keys, sign or broadcast.
+
+```javascript
+const { BtcWallet } = require('@okxweb3/coin-bitcoin');
+
+async function main() {
+  const address = process.env.WALLET_ADDRESS;
+  if (!address) throw new Error('WALLET_ADDRESS is required');
+  const wallet = new BtcWallet();
+  const result = await wallet.validAddress({ address });
+  console.log('Address valid:', result.isValid);
 }
-let address5 = await wallet.getAddressByPublicKey(params5);
+main().catch(() => { console.error('Address validation failed'); process.exitCode = 1; });
 ```
 
+For a signing integration, caller-supplied keys, current chain context and type-specific fields in the table above are required. The validation example is not a complete transaction workflow. Do not hardcode secrets or log private-key validation results. Use integer-safe amounts and distinguish binary bytes, encoded strings and message payloads.
 
-### Sign Transaction
+## Source and validation navigation
 
-[rune mint doc](./doc/rune.md)
+[Wallet and parameter types](src/wallet/BtcWallet.ts) · [Public entry](src/index.ts) · [Tests](tests) · [Chain specification](BTC.md) · [Knowledge pages](../../context-kg/business/chains/bitcoin) · [Development context](../../CLAUDE.md)
 
-[atomical token doc](./doc/atomical.md)
+Use the specification for protocol context, then verify the selected API in source and existing tests. Static reading of tests proves that cases exist, not that they pass. From this package directory, existing `npm run build` runs its TypeScript build and `npm test` runs Jest. Installed dependencies and built workspace dependency outputs are prerequisites. Commands and examples were statically inspected only: no installation, build, test or example execution was performed in this documentation round.
 
-sign transaction
-```typescript
-import { BtcWallet } from "@okxweb3/coin-bitcoin";
+## License and unresolved context
 
-let wallet = new BtcWallet()
-let btcTxParams = {
-  inputs: [
-    {
-      txId: "a7edebed3f2e51a2ed99a3625fb408bd9db2ce61b1794880b3f214b26bf7a023",
-      vOut: 0,
-      amount: 250000
-    },
-  ],
-  outputs: [
-    {
-      address: "tb1qtsq9c4fje6qsmheql8gajwtrrdrs38kdzeersc",
-      amount: 150000
-    },
-    {
-      address: "mouQtmBWDS7JnT65Grj2tPzdSmGKJgRMhE",
-      amount: 50000
-    },
-  ],
-  address: "2NF33rckfiQTiE5Guk5ufUdwms8PgmtnEdc",
-  feePerB: 2
-};
-
-let signParams: SignTxParams = {
-  privateKey: "L22jGDH5pKE4WHb2m9r2MdiWTtGarDhTYRqMrntsjD5uCq5z9ahY",
-  data: btcTxParams
-};
-let tx = await wallet.signTransaction(signParams);
-```
-
-sign legacy transaction
-```typescript
-import { BtcWallet } from "@okxweb3/coin-bitcoin";
-
-let wallet = new BtcWallet()
-let btcTxParams = {
-  inputs: [
-    {
-      txId: "1e0f92720ef34ab75eefc5d691b551fb2f783eac61503a69cdf63eb7305d2306",
-      vOut: 0,
-      amount: 2500000,
-      address: "1GhLyRg4zzFixW3ZY5ViFzT4W5zTT9h7Pc",
-    },
-    {
-      txId: "6a8187bcd23b820804312077d5bcfaae534bc2cf21a2e3854e558f099fa0401f",
-      vOut: 1,
-      amount: 2019431,
-      address: "1GhLyRg4zzFixW3ZY5ViFzT4W5zTT9h7Pc",
-    }
-  ],
-  outputs: [
-    {
-      address: "1GhLyRg4zzFixW3ZY5ViFzT4W5zTT9h7Pc",
-      amount: 2500000
-    }
-  ],
-  address: "1GhLyRg4zzFixW3ZY5ViFzT4W5zTT9h7Pc",
-  feePerB: 2
-};
-
-let signParams: SignTxParams = {
-  privateKey: "L22jGDH5pKE4WHb2m9r2MdiWTtGarDhTYRqMrntsjD5uCq5z9ahY",
-  data: btcTxParams
-};
-let tx = await wallet.signTransaction(signParams);
-```
-
-Doginals inscribe
-```typescript
-import { DogeWallet } from "@okxweb3/coin-bitcoin";
-
-let wallet = new DogeWallet()
-let privateKey = "QV3XGHS28fExYMnEsoXrzRr7bjQbCH1qRPfPCMLBKhniWF4uFEcs"
-const commitTxPrevOutputList: PrevOutput[] = [];
-commitTxPrevOutputList.push({
-    txId: "adc5edd2a536c92fed35b3d75cbdbc9f11212fe3aa6b55c0ac88c289ba7c4fae",
-    vOut: 2,
-    amount: 317250000,
-    address: "DFuDR3Vn22KMnrnVCxh6YavMAJP8TCPeA2",
-    privateKey: privateKey,
-});
-const inscriptionData: InscriptionData = {
-    contentType: "text/plain;charset=utf8",
-    body: base.fromHex(base.toHex(Buffer.from('{"p":"drc-20","op":"mint","tick":"tril","amt":"100"}'))),
-    revealAddr: "DFuDR3Vn22KMnrnVCxh6YavMAJP8TCPeA2",
-};
-
-const request = {
-    type: 1,
-    commitTxPrevOutputList,
-    commitFeeRate: 100000,
-    revealFeeRate: 100000,
-    revealOutValue: 100000,
-    inscriptionData,
-    changeAddress: "DFuDR3Vn22KMnrnVCxh6YavMAJP8TCPeA2",
-};
-let result = await wallet.signTransaction({privateKey: privateKey, data: request})
-console.log(result);
-```
-
-SRC20 inscribe
-
-    you need replace TBtcWallet with BtcWallet when you run on mainnet not testnet.
-```typescript
-import { TBtcWallet } from "@okxweb3/coin-bitcoin";
- let wallet = new TBtcWallet()
-
-        let network = bitcoin.networks.testnet;
-        let privateKey = "cPnvkvUYyHcSSS26iD1dkrJdV7k1RoUqJLhn3CYxpo398PdLVE22"
-
-        const commitTxPrevOutputList: PrevOutput[] = [];
-        commitTxPrevOutputList.push({
-            txId: "c865cd4dc206ccdaf1cff0fad4f0272f2075af5c975c670debbf8d56045391ad",
-            vOut: 3,
-            amount: 202000,
-            address: "2NF33rckfiQTiE5Guk5ufUdwms8PgmtnEdc",
-            privateKey: privateKey,
-        });
-        const inscriptionData: InscriptionData = {
-            contentType: "stamp:",
-            body: '{"p":"src-20","op":"deploy","tick":"coder","max":"21000000","lim":"1000","dec":"8"}',
-            revealAddr: "2NF33rckfiQTiE5Guk5ufUdwms8PgmtnEdc",
-        }
-
-        const request = {
-            commitTxPrevOutputList,
-            commitFeeRate: 100,
-            revealOutValue: 790,
-            inscriptionData,
-            changeAddress: "2NF33rckfiQTiE5Guk5ufUdwms8PgmtnEdc",
-            type: 101,
-        };
-
-        const txs: InscribeTxs =await wallet.signTransaction({privateKey: privateKey, data: request});
-        console.log(JSON.stringify(txs));
-```
-
-BRC20 inscribe
-
-```typescript
-test("inscribe", async () => {
-    let network = bitcoin.networks.testnet;
-    let privateKey = "cPnvkvUYyHcSSS26iD1dkrJdV7k1RoUqJLhn3CYxpo398PdLVE22"
-
-    const commitTxPrevOutputList: PrevOutput[] = [];
-    commitTxPrevOutputList.push({
-        txId: "36cdb491d2b02c1668d02e42edd80af339e1195df4d58927ab9db9e4893509a5",
-        vOut: 4,
-        amount: 1145068,
-        address: "2NF33rckfiQTiE5Guk5ufUdwms8PgmtnEdc",
-        privateKey: privateKey,
-    });
-    commitTxPrevOutputList.push({
-        txId: "3d79592cd151427d2d3e55aaf09749c8417d24889c20edf68bd936adc427412a",
-        vOut: 0,
-        amount: 546,
-        address: "tb1qtsq9c4fje6qsmheql8gajwtrrdrs38kdzeersc",
-        privateKey: privateKey,
-    });
-    commitTxPrevOutputList.push({
-        txId: "83f5768abfd8b95dbfd9191a94042a06a2c3639394fd50f40a00296cb551be8d",
-        vOut: 0,
-        amount: 546,
-        address: "mouQtmBWDS7JnT65Grj2tPzdSmGKJgRMhE",
-        privateKey: privateKey,
-    });
-    commitTxPrevOutputList.push({
-        txId: "8583f92bfc087549f6f20eb2d1604b69d5625a9fe60df72e61e9138884f57c41",
-        vOut: 0,
-        amount: 546,
-        address: "tb1pklh8lqax5l7m2ycypptv2emc4gata2dy28svnwcp9u32wlkenvsspcvhsr",
-        privateKey: privateKey,
-    });
-
-    const inscriptionDataList: InscriptionData[] = [];
-    inscriptionDataList.push({
-        contentType: "text/plain;charset=utf-8",
-        body: `{"p":"brc-20","op":"mint","tick":"xcvb","amt":"100"}`,
-        revealAddr: "tb1pklh8lqax5l7m2ycypptv2emc4gata2dy28svnwcp9u32wlkenvsspcvhsr",
-    });
-    inscriptionDataList.push({
-        contentType: "text/plain;charset=utf-8",
-        body: `{"p":"brc-20","op":"mint","tick":"xcvb","amt":"10"}`,
-        revealAddr: "mouQtmBWDS7JnT65Grj2tPzdSmGKJgRMhE",
-    });
-    inscriptionDataList.push({
-        contentType: "text/plain;charset=utf-8",
-        body: `{"p":"brc-20","op":"mint","tick":"xcvb","amt":"10000"}`,
-        revealAddr: "tb1qtsq9c4fje6qsmheql8gajwtrrdrs38kdzeersc",
-    });
-    inscriptionDataList.push({
-        contentType: "text/plain;charset=utf-8",
-        body: `{"p":"brc-20","op":"mint","tick":"xcvb","amt":"1"}`,
-        revealAddr: "2NF33rckfiQTiE5Guk5ufUdwms8PgmtnEdc",
-    });
-
-    const request: InscriptionRequest = {
-        commitTxPrevOutputList,
-        commitFeeRate: 2,
-        revealFeeRate: 2,
-        revealOutValue: 546,
-        inscriptionDataList,
-        changeAddress: "tb1pklh8lqax5l7m2ycypptv2emc4gata2dy28svnwcp9u32wlkenvsspcvhsr",
-    };
-
-    const txs: InscribeTxs = inscribe(network, request);
-    console.log(txs);
-    expect(txs.commitTxFee).toEqual(1180)
-});
-```
-
-Runes deploy
-
-```typescript
-let network = testnet;
-let privateKeyTestnet = "" //testnet
-let btcWallet = new TBtcWallet();
-let addressData = await btcWallet.getNewAddress({privateKey: privateKeyTestnet, addressType: "segwit_taproot"})
-let address = addressData.address;
-const commitTxPrevOutputList: PrevOutput[] = [];
-commitTxPrevOutputList.push({
-    txId: "61850f94abe913a23bdc77a5d8e5e89e02d2aae36afaef0a8068656deeca5fb7",
-    vOut: 1,
-    amount: 270356,
-    address: "tb1p9yvdxe5mudhffs9pzlvexefclrrrv3f5rg0zxuw87x9vxfafskuq0ruwy3",
-    privateKey: privateKeyTestnet,
-});
-let logoData = base.fromHex("89504e470d0a1a0a0000000d494844520000001a0000001a0806000000a94a4cce000000017352474200aece1ce90000000467414d410000b18f0bfc6105000000097048597300000ec400000ec401952b0e1b0000008e49444154484bed96010a80200c456797a95b56c7ec34ab8181e8ac6d9642f64012a93da61fc9e13c225460f0cfd7f94566be2762e3edd6cdcfae39bef5b37b121149a40534ef761406da96f8acb83529ed3b424cef5a6e4d4abea3654a13c5ad0969bf754fa31259134764456794c3613d1f222ba2a2f128417da986424d97aa9f93b8b046d479bc4ba82402d8011ca1446416a08a910000000049454e44ae426082")
-let logoDataStr = "hello world";
-const request: RunesMainInscriptionRequest = {
-    type: BtcXrcTypes.RUNEMAIN,
-    commitTxPrevOutputList,
-    commitFeeRate: 5,
-    revealFeeRate: 5,
-    revealOutValue: 1000,
-    runeData: {
-        revealAddr: "tb1p9yvdxe5mudhffs9pzlvexefclrrrv3f5rg0zxuw87x9vxfafskuq0ruwy3",
-        etching: {
-            premine: BigInt(1000000),
-            rune: {value: "ABCDEFG•ABC•PPPM•OPOETAB"},
-            symbol: "X",
-            terms: {
-                amount: BigInt(1000),
-                cap: BigInt(20000)
-            },
-            turbo: false,//todo
-            contentType: "image/png", //optional
-            body: logoData  //optional
-        }
-    },
-    changeAddress: "tb1p9yvdxe5mudhffs9pzlvexefclrrrv3f5rg0zxuw87x9vxfafskuq0ruwy3",
-};
-
-let res = await btcWallet.signTransaction({
-    privateKey: privateKeyTestnet,
-    data: request
-});
-expect(res.revealTxs.length).toEqual(1)
-expect(res.commitTxFee).toEqual(770)
-```
-
-* [commit example](https://www.oklink.com/zh-hans/btc/tx/7d25c2be38b45d2dc37496fd4884e6a80881b753e437f93e909b94bf3efe154c)
-* [reveal example](https://www.oklink.com/zh-hans/btc/tx/7b5c77bdccad264b36d7bf1b0f8c38bc831eb921d9e77eba27855c5de9033569)
-
-
-## License: MIT
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); retain any package-specific license files and dependency notices. Historical README license labels are not resolved by this rewrite. Other documents may retain old package names, APIs or protocol-level claims; source wins when they conflict, and non-README corrections are separate work.

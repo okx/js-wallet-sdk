@@ -66,9 +66,9 @@ function generateDependencyGraph() {
 // Generate ASCII dependency graph
 function generateAsciiGraph(graph) {
   const packages = Object.keys(graph);
-  const corePackages = ['@ok/crypto-lib', '@ok/coin-base'];
-  const coinPackages = packages.filter(pkg => pkg.startsWith('@ok/coin-') && !corePackages.includes(pkg));
-  const otherPackages = packages.filter(pkg => !pkg.startsWith('@ok/coin-') && !corePackages.includes(pkg));
+  const corePackages = ['@okxweb3/crypto-lib', '@okxweb3/coin-base'];
+  const coinPackages = packages.filter(pkg => pkg.startsWith('@okxweb3/coin-') && !corePackages.includes(pkg));
+  const otherPackages = packages.filter(pkg => !pkg.startsWith('@okxweb3/coin-') && !corePackages.includes(pkg));
   
   let output = '';
   output += '🔗 Monorepo Dependency Graph\n';
@@ -78,15 +78,15 @@ function generateAsciiGraph(graph) {
   output += '📦 Core Packages (Foundation Layer):\n';
   output += '┌' + '─'.repeat(78) + '┐\n';
   corePackages.forEach(pkg => {
-    const shortName = pkg.replace('@ok/', '');
+    const shortName = pkg.replace('@okxweb3/', '');
     output += `│ ${shortName.padEnd(20)} `;
     const deps = graph[pkg] || [];
     if (deps.length > 0) {
-      output += `→ ${deps.map(d => d.replace('@ok/', '')).join(', ')}`;
+      output += `→ ${deps.map(d => d.replace('@okxweb3/', '')).join(', ')}`;
     } else {
       output += '(No internal dependencies)';
     }
-    output += ' '.repeat(Math.max(0, 50 - (deps.length > 0 ? deps.map(d => d.replace('@ok/', '')).join(', ').length : 20))) + '│\n';
+    output += ' '.repeat(Math.max(0, 50 - (deps.length > 0 ? deps.map(d => d.replace('@okxweb3/', '')).join(', ').length : 20))) + '│\n';
   });
   output += '└' + '─'.repeat(78) + '┘\n\n';
   
@@ -109,15 +109,15 @@ function generateAsciiGraph(graph) {
   Object.keys(groupedCoins).sort((a, b) => parseInt(a) - parseInt(b)).forEach(depCount => {
     const pkgs = groupedCoins[depCount];
     pkgs.forEach(pkg => {
-      const shortName = pkg.replace('@ok/', '');
+      const shortName = pkg.replace('@okxweb3/', '');
       output += `│ ${shortName.padEnd(20)} `;
       const deps = graph[pkg] || [];
       if (deps.length > 0) {
-        output += `→ ${deps.map(d => d.replace('@ok/', '')).join(', ')}`;
+        output += `→ ${deps.map(d => d.replace('@okxweb3/', '')).join(', ')}`;
       } else {
         output += '(No internal dependencies)';
       }
-      output += ' '.repeat(Math.max(0, 50 - (deps.length > 0 ? deps.map(d => d.replace('@ok/', '')).join(', ').length : 20))) + '│\n';
+      output += ' '.repeat(Math.max(0, 50 - (deps.length > 0 ? deps.map(d => d.replace('@okxweb3/', '')).join(', ').length : 20))) + '│\n';
     });
   });
   
@@ -128,15 +128,15 @@ function generateAsciiGraph(graph) {
     output += '🔧 Other Packages (Utility Layer):\n';
     output += '┌' + '─'.repeat(78) + '┐\n';
     otherPackages.forEach(pkg => {
-      const shortName = pkg.replace('@ok/', '');
+      const shortName = pkg.replace('@okxweb3/', '');
       output += `│ ${shortName.padEnd(20)} `;
       const deps = graph[pkg] || [];
       if (deps.length > 0) {
-        output += `→ ${deps.map(d => d.replace('@ok/', '')).join(', ')}`;
+        output += `→ ${deps.map(d => d.replace('@okxweb3/', '')).join(', ')}`;
       } else {
         output += '(No internal dependencies)';
       }
-      output += ' '.repeat(Math.max(0, 50 - (deps.length > 0 ? deps.map(d => d.replace('@ok/', '')).join(', ').length : 20))) + '│\n';
+      output += ' '.repeat(Math.max(0, 50 - (deps.length > 0 ? deps.map(d => d.replace('@okxweb3/', '')).join(', ').length : 20))) + '│\n';
     });
     output += '└' + '─'.repeat(78) + '┘\n\n';
   }
@@ -159,9 +159,9 @@ function generateStats(graph) {
   const dependencyCount = {};
   
   Object.entries(graph).forEach(([pkgName, deps]) => {
-    if (pkgName === '@ok/crypto-lib' || pkgName === '@ok/coin-base') {
+    if (pkgName === '@okxweb3/crypto-lib' || pkgName === '@okxweb3/coin-base') {
       stats.corePackages++;
-    } else if (pkgName.startsWith('@ok/coin-')) {
+    } else if (pkgName.startsWith('@okxweb3/coin-')) {
       stats.coinPackages++;
     } else {
       stats.otherPackages++;
@@ -199,8 +199,8 @@ function displayStats(stats) {
   output += `Core packages: ${stats.corePackages}\n`;
   output += `Coin packages: ${stats.coinPackages}\n`;
   output += `Other packages: ${stats.otherPackages}\n`;
-  output += `Package with most dependencies: ${stats.mostDependenciesPackage?.replace('@ok/', '')} (${stats.maxDependencies} dependencies)\n`;
-  output += `Most dependent package: ${stats.mostDependentPackage?.name.replace('@ok/', '')} (depended on by ${stats.mostDependentPackage?.count} packages)\n`;
+  output += `Package with most dependencies: ${stats.mostDependenciesPackage?.replace('@okxweb3/', '')} (${stats.maxDependencies} dependencies)\n`;
+  output += `Most dependent package: ${stats.mostDependentPackage?.name.replace('@okxweb3/', '')} (depended on by ${stats.mostDependentPackage?.count} packages)\n`;
   output += '='.repeat(50) + '\n';
   
   return output;

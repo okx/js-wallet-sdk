@@ -3,6 +3,7 @@
 
 import { toB58 } from '../bcs';
 import {
+  any,
   array,
   assert,
   define,
@@ -17,17 +18,30 @@ import {
   union,
 } from 'superstruct';
 import { hashTypedData } from '../cryptography/hash';
-import { normalizeSuiAddress, SuiObjectRef } from '../types';
+import { TypeTagSerializer } from '../signers/txn-data-serializers/type-tag-serializer';
+import { normalizeSuiAddress, SuiObjectRef, TypeTag } from '../types';
 import { builder } from './bcs';
-import { TransactionType, TransactionBlockInput } from './Transactions';
+import { MakeMoveVecTransaction, TransactionType, TransactionBlockInput } from './Transactions';
 import { BuilderCallArg, PureCallArg } from './Inputs';
+import { JsonU64, restoreV2, ValidityExpiration } from './TransactionDataV2';
 import { create } from './utils';
 
 export const TransactionExpiration = optional(
   nullable(
     union([
-      object({ Epoch: integer() }),
+      object({ Epoch: JsonU64 }),
       object({ None: union([literal(true), literal(null)]) }),
+      object({
+        ValidDuring: object({
+          min_epoch: any(),
+          max_epoch: any(),
+          min_timestamp_seconds: any(),
+          max_timestamp_seconds: any(),
+          chain: string(),
+          nonce: integer(),
+        }),
+      }),
+      ValidityExpiration,
     ]),
   ),
 );
@@ -70,6 +84,36 @@ function prepareSuiAddress(address: string) {
   return normalizeSuiAddress(address).replace('0x', '');
 }
 
+function hasReplayProtectedExpiration(expiration: TransactionExpiration): boolean {
+  if (!expiration || 'None' in expiration || 'Epoch' in expiration) return false;
+
+  const window = 'Validity' in expiration ? expiration.Validity : expiration.ValidDuring;
+  const first = window.min_epoch?.Some;
+  const last = window.max_epoch?.Some;
+  if (first == null || last == null) return false;
+
+  const minEpoch = BigInt(first);
+  const maxEpoch = BigInt(last);
+  return minEpoch >= 0n && maxEpoch < (1n << 64n) &&
+    (maxEpoch === minEpoch || maxEpoch === minEpoch + 1n);
+}
+
+type DecodedMakeMoveVec = Omit<MakeMoveVecTransaction, 'type'> & {
+  type: { None: true } | { Some: TypeTag };
+};
+
+function restoreDecodedTransaction(
+  transaction: Exclude<TransactionType, MakeMoveVecTransaction> | DecodedMakeMoveVec,
+): TransactionType {
+  if (transaction.kind !== 'MakeMoveVec') return transaction;
+
+  const { type } = transaction;
+  return {
+    ...transaction,
+    type: 'Some' in type ? { Some: TypeTagSerializer.tagToString(type.Some) } : type,
+  };
+}
+
 // NOTE: This value should be kept in sync with the corresponding value in
 // crates/sui-protocol-config/src/lib.rs
 const TRANSACTION_DATA_MAX_SIZE = 128 * 1024;
@@ -97,7 +141,7 @@ export class TransactionBlockDataBuilder {
             TransactionBlockInput,
           ),
         ),
-        transactions: programmableTx.transactions,
+        transactions: programmableTx.transactions.map(restoreDecodedTransaction),
       },
       SerializedTransactionDataBuilder,
     );
@@ -130,7 +174,7 @@ export class TransactionBlockDataBuilder {
             TransactionBlockInput,
           ),
         ),
-        transactions: programmableTx.transactions,
+        transactions: programmableTx.transactions.map(restoreDecodedTransaction),
       },
       SerializedTransactionDataBuilder,
     );
@@ -138,10 +182,13 @@ export class TransactionBlockDataBuilder {
     return TransactionBlockDataBuilder.restore(serialized);
   }
 
-  static restore(data: SerializedTransactionDataBuilder) {
-    assert(data, SerializedTransactionDataBuilder);
+  static restore(data: unknown) {
+    const snapshot = data && typeof data === 'object' && 'version' in data && data.version === 2
+      ? restoreV2(data)
+      : data;
+    assert(snapshot, SerializedTransactionDataBuilder);
     const transactionData = new TransactionBlockDataBuilder();
-    Object.assign(transactionData, data);
+    Object.assign(transactionData, snapshot);
     return transactionData;
   }
 
@@ -201,6 +248,7 @@ export class TransactionBlockDataBuilder {
     }
 
     const expiration = overrides?.expiration ?? this.expiration;
+    if (expiration && 'Validity' in expiration) assert(expiration, ValidityExpiration);
     const sender = overrides?.sender ?? this.sender;
     const gasConfig = { ...this.gasConfig, ...overrides?.gasConfig };
 
@@ -214,6 +262,15 @@ export class TransactionBlockDataBuilder {
 
     if (!gasConfig.payment) {
       throw new Error('Missing gas payment');
+    }
+
+    // Only the node can distinguish owned objects from immutable ImmOrOwned references.
+    if (
+      gasConfig.payment.length === 0 &&
+      !inputs.some((input) => 'Object' in input && 'ImmOrOwned' in input.Object) &&
+      !hasReplayProtectedExpiration(expiration)
+    ) {
+      throw new Error('ValidDuring or Validity expiration covering one or two epochs is required for address-balance gas without owned inputs');
     }
 
     if (!gasConfig.price) {

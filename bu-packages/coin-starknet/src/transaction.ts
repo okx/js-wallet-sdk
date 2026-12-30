@@ -6,9 +6,13 @@ import { CallData } from './lib/utils/calldata';
 import { addHexPrefix } from './lib/utils/encode';
 import { addAddressPadding } from './lib/utils/address';
 
-import { accountClassHash, ProxyAccountClassHash } from './constants';
+import {
+    accountClassHash,
+    Cairo1AccountClassHash,
+    ProxyAccountClassHash,
+} from './constants';
 import { StarknetChainId } from './lib/global/constants';
-import { BigNumberish, ResourceBounds } from './lib/types';
+import { BigNumberish, CairoVersion, ResourceBounds } from './lib/types';
 
 export function CalculateContractAddressFromHash(starkPub: string): string {
     const constructorCallData = {
@@ -63,9 +67,10 @@ export async function CreateTransferTx(
     nonce: BigNumberish,
     resourceBounds: ResourceBounds,
     chainId: StarknetChainId,
-    privateKey: string
+    privateKey: string,
+    cairoVersion: CairoVersion = '0'
 ) {
-    const AAaccount = new Account(from, addHexPrefix(privateKey));
+    const AAaccount = new Account(from, addHexPrefix(privateKey), cairoVersion);
     const tx = await AAaccount.execute(
         {
             contractAddress: contractAddress,
@@ -89,9 +94,10 @@ export async function CreateContractCall(
     nonce: BigNumberish,
     resourceBounds: ResourceBounds,
     chainId: StarknetChainId,
-    privateKey: string
+    privateKey: string,
+    cairoVersion: CairoVersion = '0'
 ) {
-    const AAaccount = new Account(from, addHexPrefix(privateKey));
+    const AAaccount = new Account(from, addHexPrefix(privateKey), cairoVersion);
     if (!callData) {
         callData = [];
     }
@@ -124,9 +130,10 @@ export async function CreateMultiContractCall(
     nonce: BigNumberish,
     resourceBounds: ResourceBounds,
     chainId: StarknetChainId,
-    privateKey: string
+    privateKey: string,
+    cairoVersion: CairoVersion = '0'
 ) {
-    const AAaccount = new Account(from, addHexPrefix(privateKey));
+    const AAaccount = new Account(from, addHexPrefix(privateKey), cairoVersion);
     let arr = calls.map((item) => ({
         contractAddress: item.contract_address
             ? item.contract_address
@@ -139,5 +146,35 @@ export async function CreateMultiContractCall(
         nonce,
         resourceBounds,
     });
+    return { txId: tx.txId, signature: json.stringify(tx.signature) };
+}
+
+export async function CreateUpgradeAccountTx(
+    nonce: BigNumberish,
+    resourceBounds: ResourceBounds,
+    chainId: StarknetChainId,
+    privateKey: string
+) {
+    // The sender is always the legacy proxy address A of this key; the target class and
+    // upgrade calldata are fixed so callers cannot redirect the account implementation.
+    const starkPub = ec.starkCurve.getStarkKey(privateKey);
+    const contractAddress = CalculateContractAddressFromHash(starkPub);
+
+    // The account still runs the Cairo0 implementation while executing this
+    // transaction, so the outer __execute__ calldata must use the Cairo0 format.
+    const AAaccount = new Account(contractAddress, addHexPrefix(privateKey), '0');
+    const tx = await AAaccount.execute(
+        {
+            contractAddress: contractAddress,
+            entrypoint: 'upgrade',
+            // upgrade(implementation, calldata: [0])
+            calldata: [Cairo1AccountClassHash, 1, 0],
+        },
+        {
+            chainId,
+            nonce,
+            resourceBounds,
+        }
+    );
     return { txId: tx.txId, signature: json.stringify(tx.signature) };
 }

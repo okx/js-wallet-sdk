@@ -1,132 +1,65 @@
 # @okxweb3/coin-tron
-TRX SDK is used to interact with the TRON blockchain, it contains various functions can be used to web3 wallet.
 
-## Getting Started
-**Installing TRX SDK**
-```shell
-npm install @okxweb3/coin-tron
-```
+TRON protobuf transaction and message signing.
 
-## Using TRX SDK
-### Supported Functions
+## Position and public entry
 
-```typescript
-- getNewAddress
-- getAddressByPublicKey
-- validAddress
-- signTransaction
-- signMessage
-- verifyMessage
-- ecRecover
-- calcTxHash
-```
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
 
-### Get New Address
-get new address by private key
+Current source manifest: `@okxweb3/coin-tron` `2.4.15`; JavaScript entry `./dist/index.js` and declarations `./dist/index.d.ts`. Direct workspace dependencies: `@okxweb3/coin-ethereum`, `@okxweb3/coin-base`. `@okxweb3/crypto-lib`, where declared, is an external dependency, not a local source package.
 
-```typescript
-import { TrxWallet } from "@okxweb3/coin-tron";
+The public entry exposes `TrxWallet` through its exports. Start at [wallet implementation](src/TrxWallet.ts) for the selected method, then follow its types and helper imports. Other public low-level exports have separate contracts; a protocol feature or dependency does not automatically become a wallet capability.
 
-let wallet = new TrxWallet()
-const params: NewAddressParams = {
-  privateKey: 'your privateKey'
-};
-const addr = await wallet.getNewAddress(params);
+## API and conventions
 
-// validate address
-const ok = await wallet.validAddress({ address: addr });
-```
+| Topic | Current contract |
+| --- | --- |
+| Keys / addresses | 32-byte secp256k1 hex key; Base58Check T... addresses. getNewAddress returns address/publicKey hex; do not pass that whole object into validAddress. |
+| Derivation | `m/44'/195'/0'/0/{index}`; use `getDerivedPath({ index })`, then `getDerivedPrivateKey({ mnemonic, hdPath })` in an appropriate secret-handling context |
+| Units / context | TRX amounts are integer sun (10^6/TRX); TRC-10/20 use asset precision. Timestamp and expiration fields are milliseconds; block reference bytes/hash are hex slices. |
+| Result | Returns serialized/protobuf transaction result according to the helper. Use the public types and selected helper when broadcasting or verifying. |
 
-get new address by public key
-```typescript
-import { TrxWallet } from "@okxweb3/coin-tron";
+### Capabilities and caller inputs
 
-let wallet = new TrxWallet()
-let param = { 
-    publicKey: "04b1d67bb2ece28f87f0f8e310456b88b60a13f642ec31face7d8ed6268698eaba8403cffcd8fba39f4995eac50b4846ef49d738e06a7ca6d0ae87374b177dc080" 
+| Task | Entry / context |
+| --- | --- |
+| Transfer | type transfer + nested TransferTransactionParams (fromAddress/toAddress, reference block, expiry/timeStamp, amount) |
+| Assets / tokens | type assetTransfer / tokenTransfer have distinct parameter shapes and contract context |
+| Message / recover | signMessage, verifyMessage, ecRecover use TRON mode and encoding contracts; hex message differs from plain text |
+| External signing / validation | MPC assembly methods and validSignedTransaction; inspect their raw/signature/publicKey contract |
+| Hash | calcTxHash is TRON transaction serialization hashing, not Ethereum Keccak hashing |
+
+### Constraints
+
+Caller provides block reference and timestamp context; signing does not fetch a fresh block. Direct dependencies include coin-ethereum for shared helpers, but TRON is not an Ethereum wire-transaction format. Private-key validation results may echo secrets; do not log them.
+
+Wallet methods use shared parameter envelopes but chain-specific `data`. Read the method before invoking message, MPC or hardware paths: inherited `BaseWallet` placeholders can reject `NotImplementedError`. Validation objects contain `isValid` and are not bare booleans; inspect the exact method result. Rejections may be string constants or errors. Broadcast and chain acceptance must be confirmed separately from producing signing material.
+
+## Minimal use
+
+This Node.js consuming-project example checks a caller-supplied address only. Set `WALLET_ADDRESS` to an address in this package's supported format/network. The intended manifest package/version must already be resolvable; installation availability and browser compatibility are not verified here. It does not create keys, sign or broadcast.
+
+```javascript
+const { TrxWallet } = require('@okxweb3/coin-tron');
+
+async function main() {
+  const address = process.env.WALLET_ADDRESS;
+  if (!address) throw new Error('WALLET_ADDRESS is required');
+  const wallet = new TrxWallet();
+  const result = await wallet.validAddress({ address });
+  console.log('Address valid:', result.isValid);
 }
-let addr = await wallet.getAddressByPublicKey(param);
-
-// validate address
-const ok = await wallet.validAddress({ address: addr });
+main().catch(() => { console.error('Address validation failed'); process.exitCode = 1; });
 ```
 
-### Transaction
-sign transaction
+For a signing integration, caller-supplied keys, current chain context and type-specific fields in the table above are required. The validation example is not a complete transaction workflow. Do not hardcode secrets or log private-key validation results. Use integer-safe amounts and distinguish binary bytes, encoded strings and message payloads.
 
-parameter
-* `fromAddress` address, TRX token sender address
-* `refBlockBytes` referenced block bytes, pointing to the relevant block.
-* `refBlockHash`
-* `expiration`
-* `timeStamp`
-* `toAddress`
-* `amount`
+## Source and validation navigation
 
-```typescript
-import { TrxWallet } from "@okxweb3/coin-tron";
+[Wallet and parameter types](src/TrxWallet.ts) · [Public entry](src/index.ts) · [Tests](tests) · [Chain specification](TRON.md) · [Knowledge pages](../../context-kg/business/chains/tron) · [Development context](../../CLAUDE.md)
 
-let wallet = new TrxWallet()
-const latestBlockNumber = new BN(43380069)
-const latestBlockHash = base.fromHex("000000000295ed65e60bbc947b30d97a9d89bd5ac030fccc9e227c428fd6ce09")
-const refBlockBytes = latestBlockNumber.toBuffer('be', 8)
+Use the specification for protocol context, then verify the selected API in source and existing tests. Static reading of tests proves that cases exist, not that they pass. From this package directory, existing `npm run build` runs its TypeScript build and `npm test` runs Jest. Installed dependencies and built workspace dependency outputs are prerequisites. Commands and examples were statically inspected only: no installation, build, test or example execution was performed in this documentation round.
 
-const timeStamp = Date.parse(new Date().toString())
-const params: SignTxParams = {
-    privateKey: 'your privateKey',
-    data: {
-        type: "transfer",
-        data: {
-            fromAddress: "TGXQHj3fXhEtCmooRgGemCZyHBEQAv6ct8",
-            refBlockBytes: base.toHex(refBlockBytes.slice(6,8)),
-            refBlockHash: base.toHex(latestBlockHash.slice(8,16)),
-            expiration: timeStamp + 3600 * 1000,
-            timeStamp: timeStamp,
-            toAddress: "TTczxNWoJJ8mZjj9w2eegiSZqTCTfhjd4g",
-            amount: "1000000", // 1 TRX = 1000000 sun
-        }
-    }
-};
-const signedTx = await wallet.signTransaction(params);
+## License and unresolved context
 
-// verify transaction
-const param1 = {
-    tx: signedTx,
-    data: {
-        publicKey: "04b1d67bb2ece28f87f0f8e310456b88b60a13f642ec31face7d8ed6268698eaba8403cffcd8fba39f4995eac50b4846ef49d738e06a7ca6d0ae87374b177dc080",
-    }
-}
-const v = await wallet.validSignedTransaction(param1)
-```
-
-sign message
-```typescript
-import { TrxWallet } from "@okxweb3/coin-tron";
-
-let wallet = new TrxWallet()
-let message = "hello world";
-message = "0x" + Buffer.from(message, "utf8").toString("hex");
-
-const params: SignTxParams = {
-    privateKey: "privateKey",
-    data: {
-        type: "hex",
-        message: message
-    }
-};
-const result = await wallet.signMessage(params);
-```
-
-calculate tx hash
-```typescript
-import { TrxWallet } from "@okxweb3/coin-tron";
-
-let wallet = new TrxWallet()
-let calcTxHashParams = {
-    data: "0a8a010a0221492208da198635d8a6878a40d8f5b6dcc3305a6c081f12680a31747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e54726967676572536d617274436f6e747261637412330a1541e0a8eda2daea867c1d783faf73c8a1ed66cf8150121541955abb8287358c929c7d371a8d034c51426743b81880ade20470bfb1b3dcc330124119365eb67e73485f41c9b29095d445c31948c1d06b95c13d36d5520e289a846b07bfa4b1edbc6845f8858321d595adc913f631b665a2b6ad0840ac14c80bb47300",
-};
-
-const txHash = await wallet.calcTxHash(calcTxHashParams);
-```
-
-## License: LGPL3
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); retain any package-specific license files and dependency notices. Historical README license labels are not resolved by this rewrite. Other documents may retain old package names, APIs or protocol-level claims; source wins when they conflict, and non-README corrections are separate work.

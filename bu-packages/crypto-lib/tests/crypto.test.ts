@@ -143,3 +143,12 @@ describe("crypto", () => {
         expect(base.toHex(child.fingerprint)).toEqual("d69aa102")
     });
 });
+
+describe('Caller-owned key buffers', () => {
+    test('secp256k1.sign leaves the caller seckey intact', () => {
+        const sk = Buffer.from('1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef', 'hex');
+        const before = Buffer.from(sk);
+        signUtil.secp256k1.sign(Buffer.from(base.sha256('abc')), sk);
+        expect(sk.equals(before)).toBe(true);
+    });
+});

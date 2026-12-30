@@ -1,70 +1,63 @@
 # @okxweb3/coin-nostrassets
-NostrAssets SDK is used to interact with the protocol NoStrAssets , it contains various functions can be used to web3 wallet.
 
-## Installation
+Nostr identity, event signing and NIP-04 text cryptography.
 
-### Npm
+## Position and public entry
 
-To obtain the latest version, simply require the project using npm :
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
 
-```shell
-npm install @okxweb3/coin-nostrassets
-```
+Current source manifest: `@okxweb3/coin-nostrassets` `2.4.15`; JavaScript entry `./dist/index.js` and declarations `./dist/index.d.ts`. Direct workspace dependencies: `@okxweb3/coin-base`. `@okxweb3/crypto-lib`, where declared, is an external dependency, not a local source package.
 
-## Usage
+The public entry exposes `NostrAssetsWallet` through its exports. Start at [wallet implementation](src/NostrAssetsWallet.ts) for the selected method, then follow its types and helper imports. Other public low-level exports have separate contracts; a protocol feature or dependency does not automatically become a wallet capability.
 
-### New address and public key
+## API and conventions
 
-```typescript
-import { NostrAssetsWallet } from "@okxweb3/coin-nostrassets";
+| Topic | Current contract |
+| --- | --- |
+| Keys / addresses | Wallet getNewAddress and event signing expect Bech32 nsec private keys; returned address is npub and publicKey is x-only hex. Raw hex helpers have separate contracts. |
+| Derivation | `m/44'/1237'/{index}'/0/0`; use `getDerivedPath({ index })`, then `getDerivedPrivateKey({ mnemonic, hdPath })` in an appropriate secret-handling context |
+| Units / context | Event created_at is Unix seconds; this is not an amount/fee-based chain transaction API. Lightning/zap settlement is outside these wallet methods. |
+| Result | Event signing returns and mutates the event object. Encryption returns ciphertext text and decryption returns plaintext, not a chain transaction. |
 
-const prv = 'bb1c93508b962c7efb0a340848538b2c5f7ba6c44e55f52389aa132a2fd3521a'
-let wallet = new NostrAssetsWallet();
-let r =await wallet.getNewAddress({privateKey: prv})
-console.log(r)
-```
+### Capabilities and caller inputs
 
-### Sign Event
+| Task | Entry / context |
+| --- | --- |
+| Identity | getDerivedPrivateKey wraps derived bytes as nsec; getNewAddress returns npub/publicKey |
+| Event signing | signTransaction receives event kind, created_at, tags and content; fills missing pubkey/id and writes sig |
+| NIP-04 | CryptTextParams / isCryptText selects encryption/decryption with peer pubkey and text; ciphertext format includes base64 and IV |
 
-```typescript
-import { NostrAssetsWallet } from "@okxweb3/coin-nostrassets";
+### Constraints
 
-const prv = 'bb1c93508b962c7efb0a340848538b2c5f7ba6c44e55f52389aa132a2fd3521a'
-let wallet = new NostrAssetsWallet();
-let event = {
-    kind: 1,
-    created_at: Math.floor(Date.now() / 1000),//unix
-    tags: [],
-    content: 'hello',
+Do not copy the former raw-hex wallet examples. A relay, publication, payment and token protocol state are caller-managed. validAddress checks the npub HRP; it is not a relay or event-validation result. No chain knowledge directory exists for this package; use its spec and source.
+
+Wallet methods use shared parameter envelopes but chain-specific `data`. Read the method before invoking message, MPC or hardware paths: inherited `BaseWallet` placeholders can reject `NotImplementedError`. Validation objects contain `isValid` and are not bare booleans; inspect the exact method result. Rejections may be string constants or errors. Broadcast and chain acceptance must be confirmed separately from producing signing material.
+
+## Minimal use
+
+This Node.js consuming-project example checks a caller-supplied address only. Set `WALLET_ADDRESS` to an address in this package's supported format/network. The intended manifest package/version must already be resolvable; installation availability and browser compatibility are not verified here. It does not create keys, sign or broadcast.
+
+```javascript
+const { NostrAssetsWallet } = require('@okxweb3/coin-nostrassets');
+
+async function main() {
+  const address = process.env.WALLET_ADDRESS;
+  if (!address) throw new Error('WALLET_ADDRESS is required');
+  const wallet = new NostrAssetsWallet();
+  const result = await wallet.validAddress({ address });
+  console.log('Address valid:', result.isValid);
 }
-let e = await wallet.signTransaction({
-    privateKey: prv,
-    data: event
-})
-console.log(e)
+main().catch(() => { console.error('Address validation failed'); process.exitCode = 1; });
 ```
 
+For a signing integration, caller-supplied keys, current chain context and type-specific fields in the table above are required. The validation example is not a complete transaction workflow. Do not hardcode secrets or log private-key validation results. Use integer-safe amounts and distinguish binary bytes, encoded strings and message payloads.
 
-### Encrypt and decrypt for nip04
+## Source and validation navigation
 
-```typescript
-import { NostrAssetsWallet } from "@okxweb3/coin-nostrassets";
+[Wallet and parameter types](src/NostrAssetsWallet.ts) · [Public entry](src/index.ts) · [Tests](tests) · [Chain specification](NOSTR.md) · [Development context](../../CLAUDE.md)
 
-let wallet = new NostrAssetsWallet();
-let text = 'hello'
-let privkey = '425824242e3038e026f7cbeb6fe289cb6ffcfad1fa955c318c116aa1f2f32bfc'
-const encrypted = await wallet.signTransaction({
-    privateKey: privkey,
-    data: new CryptTextParams('nip04encrypt', '8a0523d045d09c30765029af9307d570cb0d969e4b9400c08887c23250626eea', text)
-});
-console.log('encrypted', encrypted)
-const decrypted = await wallet.signTransaction({
-    privateKey: privkey,
-    data: new CryptTextParams('nip04decrypt', '8a0523d045d09c30765029af9307d570cb0d969e4b9400c08887c23250626eea', encrypted)
-});
-console.log('decrypted', decrypted)
-console.log(e)
-```
+Use the specification for protocol context, then verify the selected API in source and existing tests. Static reading of tests proves that cases exist, not that they pass. From this package directory, existing `npm run build` runs its TypeScript build and `npm test` runs Jest. Installed dependencies and built workspace dependency outputs are prerequisites. Commands and examples were statically inspected only: no installation, build, test or example execution was performed in this documentation round.
 
-## License
-Most packages or folder are [MIT](<https://github.com/okx/js-wallet-sdk/blob/main/LICENSE>) licensed, see package or folder for the respective license.
+## License and unresolved context
+
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); retain any package-specific license files and dependency notices. Historical README license labels are not resolved by this rewrite. Other documents may retain old package names, APIs or protocol-level claims; source wins when they conflict, and non-README corrections are separate work.

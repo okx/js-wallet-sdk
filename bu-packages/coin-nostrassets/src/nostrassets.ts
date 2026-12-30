@@ -38,7 +38,6 @@ export function decodeBytes(prefix: string, data: string): string {
         }
         return base.toHex(d, false);
     } catch (e) {
-        console.log(e);
         throw e;
     }
 }

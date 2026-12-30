@@ -368,7 +368,7 @@ export function signBtc(
     const inputs = utxoTx.inputs;
     const outputs = utxoTx.outputs;
     const changeAddress = utxoTx.address;
-    const feePerB = utxoTx.feePerB || 10;
+    const feePerB = utxoTx.feePerB ?? 10;
     const dustSize = utxoTx.dustSize || 546;
     network = network || bitcoin.networks.bitcoin;
     if (utxoTx.memo) {
@@ -564,7 +564,7 @@ export function signBch(
     const inputs = utxoTx.inputs;
     const outputs = utxoTx.outputs;
     const changeAddress = utxoTx.address;
-    const feePerB = utxoTx.feePerB || 10;
+    const feePerB = utxoTx.feePerB ?? 10;
     const dustSize = utxoTx.dustSize || 546;
     network = network || bitcoin.networks.bitcoin;
 
@@ -587,7 +587,7 @@ export function signBch(
         network,
         dustSize
     );
-    let changeAmount = inputAmount - outputAmount - virtualSize * feePerB;
+    let changeAmount = inputAmount - outputAmount - Math.ceil(virtualSize * feePerB);
 
     // sign process
     let txBuild = new TxBuild(2, network, true, hardware);
@@ -952,7 +952,7 @@ export function ValidSignedTransaction(
 export function estimateBtcFee(utxoTx: utxoTx, network?: bitcoin.Network) {
     const inputs = utxoTx.inputs;
     const outputs = utxoTx.outputs;
-    const feePerB = utxoTx.feePerB || 10;
+    const feePerB = utxoTx.feePerB ?? 10;
     const dustSize = utxoTx.dustSize || 546;
     network = network || bitcoin.networks.bitcoin;
 
@@ -979,7 +979,7 @@ export function estimateBtcFee(utxoTx: utxoTx, network?: bitcoin.Network) {
 export function estimateBchFee(utxoTx: utxoTx, network?: bitcoin.Network) {
     const inputs = utxoTx.inputs;
     const outputs = utxoTx.outputs;
-    const feePerB = utxoTx.feePerB || 10;
+    const feePerB = utxoTx.feePerB ?? 10;
     const dustSize = utxoTx.dustSize || 546;
     network = network || bitcoin.networks.bitcoin;
 
@@ -998,7 +998,7 @@ export function estimateBchFee(utxoTx: utxoTx, network?: bitcoin.Network) {
         network,
         dustSize
     );
-    return virtualSize * feePerB;
+    return Math.ceil(virtualSize * feePerB);
 }
 
 export function fakeSign(addressType: string) {

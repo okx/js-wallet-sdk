@@ -1,6 +1,6 @@
 {
   "name": "@okxweb3/coin-kaia",
-  "version": "2.4.11",
+  "version": "2.4.16",
   "description": "An kaia SDK for building Web3 wallets and applications.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -50,8 +50,8 @@
     "@ethersproject/address": "5.8.0",
     "@ethersproject/transactions": "5.8.0",
     "@kaiachain/js-ext-core": "2.0.1",
-    "@okxweb3/coin-base": "^2.0.7",
-    "@okxweb3/coin-ethereum": "2.4.12",
+    "@okxweb3/coin-base": "^2.1.2",
+    "@okxweb3/coin-ethereum": "2.5.5",
     "ethers": "6.13.5",
     "lodash": "4.18.1"
   }

@@ -1,351 +1,168 @@
 # @okxweb3/coin-ethereum
-Ethereum SDK is used to interact with the Ethereum blockchain or Evm blockchains, it contains various functions can be used to web3 wallet.
 
-## Installation
+Ethereum transaction construction, encoding and signing through `EthWallet`, plus lower-level SDK and message helpers. This wallet signing path returns signing material; broadcast and fresh account/fee context belong to the caller.
 
-### Npm
+## Position and public entry
 
-To obtain the latest version, simply require the project using npm :
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
 
-```shell
-npm install @okxweb3/coin-ethereum
-```
+Current manifest: `@okxweb3/coin-ethereum` `2.5.5`, `dist/index.js` / `dist/index.d.ts`. Direct workspace dependency: `@okxweb3/coin-base`; external `@okxweb3/crypto-lib` supplies crypto primitives. The entry exports `api`, `message`, `lib/sdk` and `EthWallet`.
 
-## Usage
+## API and conventions
 
-### Generate Private Key
+| Topic | Current wallet contract |
+| --- | --- |
+| Key / address | 32-byte secp256k1 hex key; use `0x` prefix. `getNewAddress({ privateKey })` returns `{ address, publicKey }`; address is `0x` hex; `validAddress` separately returns a checksummed address |
+| Derivation | `getDerivedPath({ index })` → `m/44'/60'/0'/0/{index}`; inherited derivation takes `hdPath`, not `chainPath` |
+| Native amount / gas price | Integer wei strings (1 ETH = 10^18 wei); gas limit is a count, not wei |
+| Token amount | Raw integer token units determined by token decimals; `contractAddress` switches to ERC-20 transfer encoding |
+| Numeric normalization | `convert2TxParam` converts decimal/hex strings via BigNumber to hex; nonce and chainId are caller supplied |
+| Signing | `signTransaction({ privateKey, data })`; one object argument, no preceding currency argument |
+| Result | With a key, serialized transaction hex; empty-key lower-level flows can return `{ raw, hash, serializeRaw }` material |
+| Failure | Validation/signing rejects; `validAddress` returns an object with `isValid`, not a bare boolean |
 
-```typescript
-import { EthWallet } from "@okxweb3/coin-ethereum"
+### SDK selectors and advanced capabilities
 
-let wallet = new EthWallet();
-// get random key
-let randomPrivateKey = await wallet.getRandomPrivateKey();
+SDK `data.type` is **not a direct list of all Ethereum protocol wire types**. Current wallet dispatch is `0` (legacy), `1` (EIP-2930), `2` (EIP-1559) and `4` (EIP-7702). Although the wallet groups 0/1 in one branch and upper-level comments describe both as legacy, it passes type unchanged to TransactionFactory, which builds EIP-2930 for 1. The wrapper does not forward caller-supplied `accessList`, so bottom-level access-list support must not be presented as wallet support for arbitrary lists. See [signing implementation](src/EthWallet.ts) and [lower-level API](src/api.ts) and [transaction factory](src/lib/sdk/ethereumjs-tx/transactionFactory.ts) before choosing a selector.
 
-// get derived key
-let params = {
-    mnemonic: "stool trumpet fame umbrella bench provide battle toward story fruit lock view",
-    chainPath: "m/44'/60'/0'/0/1"
-}
-let derivePrivateKey = await wallet.getDerivedPrivateKey(params);
-```
+| Task | Entry and required context |
+| --- | --- |
+| Native / ERC-20 / arbitrary calldata | `signTransaction`, `EthTxParams`, `convert2TxParam`; recipient/contract, nonce, chainId, gas and integer amounts |
+| EIP-2930 | `type: 1` reaches the access-list transaction factory, but the wallet does not pass a custom accessList; see the factory and its defaults |
+| EIP-1559 | `type: 2`, `maxFeePerGas`, `maxPriorityFeePerGas`, gasLimit; fee values are wei per gas |
+| EIP-7702 | `type: 4`, authorizationList; `signAuthorizationListItem` / `signAuthorizationListItemForRPC` distinguish RLP-empty zero from RPC `0x0` |
+| Message signing | `MessageTypes` in [message.ts](src/message.ts): ETH_SIGN, PERSONAL_SIGN, typed data V1/V3/V4; supply that mode's message representation |
+| Verify / recover | `verifyMessage` and `ecRecover`; this wallet's `ecRecover` returns an **address**, despite the base comment about a public key |
+| MPC | `getMPCRawTransaction` / `getMPCTransaction`, `getMPCRawMessage` / `getMPCSignedMessage`; external signer supplies sigs and publicKey |
+| Hardware assembly | `getHardWareRawTransaction` / `getHardWareSignedTransaction`; caller supplies raw and r/s/v; base message-hash method remains a separate contract |
+| Encryption | `getEncryptionPublicKey`, `encrypt(publicKey, data, version)`, `decrypt(encryptedData, privateKey)`; encryption public key is base64, plaintext is UTF-8 |
+| Hash / validation | `calcTxHash({ data: serializedHex })`, `validSignedTransaction({ tx, data })`; the latter returns serialized JSON, not a boolean |
 
-### Private Key Derivation
+## Minimal use
 
-```typescript
-import { EthWallet } from "@okxweb3/coin-ethereum"
-
-let wallet = new EthWallet();
-let mnemonic = "stool trumpet fame umbrella bench provide battle toward story fruit lock view"
-let param = {
-  mnemonic: mnemonic,
-  hdPath: "m/44'/60'/0'/0/0"
-};
-
-let privateKey = await wallet.getDerivedPrivateKey(param)
-```
-
-### Generate Address
-
-```typescript
-import { EthWallet } from "@okxweb3/coin-ethereum"
-
-let wallet = new EthWallet();
-let params = {
-    privateKey: '0x9fe340274262b4a3bec88e107b09f784d5f8c27bfe6ff178019ed25130a750e1'
-}
-let newAddress = await wallet.getNewAddress(params);
-```
-
-### Verify Address
-
-```typescript
-import { EthWallet } from "@okxweb3/coin-ethereum"
-
-let wallet = new EthWallet();
-let params = {
-    address: "0x01560cd3bac62cc6d7e6380600d9317363400896"
-};
-let valid = await wallet.validAddress(60, params);
-```
-
-### Sending a Transaction
-Use the signTransaction function to get the signed hex to broadcast
-#### Example
+A Node.js consuming-project example. Set `ETHEREUM_PRIVATE_KEY` to a 32-byte `0x` hex key using your environment's secret handling. The intended package must already resolve. This derives an address only; it does not sign or broadcast a transaction.
 
 ```javascript
-import { EthWallet } from "@okxweb3/coin-ethereum"
+const { EthWallet } = require('@okxweb3/coin-ethereum');
 
-let wallet = new EthWallet();
-let signParams = {
-    privateKey: '0x49c0722d56d6bac802bdf5c480a17c870d1d18bc4355d8344aa05390eb778280',
-    data: {
-        to: "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-        value: new BigNumber(0),
-        nonce: 5,
-        gasPrice: new BigNumber(100 * 1000000000),
-        gasLimit: new BigNumber(21000),
-        chainId: 42
-    }
-}
-let tx = await wallet.signTransaction(60, signParams)
-```
-
-#### Input Params
-
-```typescript
-export type EthTxParams ={
-  from?: string,
-  to?: string,
-  value: BigNumber,
-  nonce: number,
-
-  contractAddress?: string   // contract address
-  gasPrice?: BigNumber,
-  gasLimit: BigNumber,
-
-  data?: string;
-  chainId?: number;  // default: 1
-
-  // Typed-Transaction features
-  // null, 1:legacy transaction, 2:eip1559 transaction
-  type?: number | null;
-
-  // EIP-2930; Type 1 & EIP-1559; Type 2
-  //   accessList?: AccessListish;
-
-  // EIP-1559; Type 2
-  maxPriorityFeePerGas?: BigNumber;
-  maxFeePerGas?: BigNumber;
-}
-```
-
-#### Support Transaction Types Params
-
-##### Native Coin Transfer
-
-```json
-{
-  "to": "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-  "value": "0x1",
-  "nonce": "0x1",
-  "gasPrice": "0x1",
-  "gasLimit": "0x5208",
-  "chainId": "0x2a"
-}
-```
-
-| Name               | Type                | Description                                                        |
-|:-------------------|:--------------------|:-------------------------------------------------------------------|
-| `gasLimit`         | `string`            | The transaction's gas limit.                                       |
-| `gasPrice`         | `string`            | The transaction's gas price.                                       |
-| `nonce`            | `string`            | The transaction's nonce.                                           |
-| `to`               | `string`            | The transaction's the address is sent to.                          |
-| `value`            | `string`            | The amount of Ether sent.                                          |
-| `chainId`          | `string`            | The id number of the chain, default value is 1, means eth mainnet. |
-
-
-##### Token Transfer
-
-```json
-{
-  "contractAddress": "0x45Ef35936F0EB8F588Eb9C851C5B1C42B22e61EC",
-  "to": "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-  "value": "0x1",
-  "nonce": "0x8",
-  "gasPrice": "0x174876e800",
-  "gasLimit": "0x5208",
-  "chainId": "0x2a"
-}
-```
-
-| Name               | Type        | Description                                                        |
-|:-------------------|:------------|:-------------------------------------------------------------------|
-| `contractAddress`  | `string`    | The address of a contract.                                         |
-| `gasLimit`         | `string`    | The transaction's gas limit.                                       |
-| `gasPrice`         | `string`    | The transaction's gas price.                                       |
-| `nonce`            | `string`    | The transaction's nonce.                                           |
-| `to`               | `string`    | The transaction's the address is sent to.                          |
-| `value`            | `string`    | The amount of Ether sent.                                          |
-| `chainId`          | `string`    | The id number of the chain, default value is 1, means eth mainnet. |
-
-##### Data
-
-```json
-{
-  "to": "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-  "value": "0x0",
-  "nonce": "0x5",
-  "gasPrice": "0x174876e800",
-  "gasLimit": "0x5208",
-  "chainId": "0x2a",
-  "data": "0xa9059cbb000000000000000000000000ee7c7f76795cd0cab3885fee6f2c50def89f48a30000000000000000000000000000000000000000000000000000000000002710"
-}
-```
-
-| Name              | Type                 | Description                                                        |
-|:------------------|:---------------------|:-------------------------------------------------------------------|
-| `gasLimit`        | `string`             | The transaction's gas limit.                                       |
-| `gasPrice`        | `string`             | The transaction's gas price.                                       |
-| `nonce`           | `string`             | The transaction's nonce.                                           |
-| `to`              | `string`             | The transaction's the address is sent to.                          |
-| `value`           | `string`             | The amount of Ether sent.                                          |
-| `chainId`         | `string`             | The id number of the chain, default value is 1, means eth mainnet. |
-| `data`            | `string`             | The data of contract interface.                                    |
-
-
-##### EIP-1559 Transaction
-
-```json
-{
-    "gasPrice": "0xa5c681d00",
-    "gasLimit": "0xa410",
-    "to": "0x35b2438d33c7dc449ae9ffbda14f56dc39a4c6b8",
-    "value": "0xde0b6b3a7640000",
-    "nonce": "0xb",
-    "maxFeePerGas": "0x826299e00",
-    "maxPriorityFeePerGas": "0x77359400",
-    "chainId": "0x1",
-    "type": 2
-}
-```
-
-| Name                   | Type     | Description                                                        |
-|:-----------------------|:---------|:-------------------------------------------------------------------|
-| `gasLimit`             | `string` | The transaction's gas limit.                                       |
-| `gasPrice`             | `string` | The transaction's gas price.                                       |
-| `nonce`                | `string` | The transaction's nonce.                                           |
-| `to`                   | `string` | The transaction's the address is sent to.                          |
-| `value`                | `string` | The amount of Ether sent.                                          |
-| `chainId`              | `string` | The id number of the chain, default value is 1, means eth mainnet. |
-| `data`                 | `string` | The data of contract interface.                                    |
-| `maxFeePerGas`         | `string` | The transaction's maxFeePerGas.                                    |
-| `maxPriorityFeePerGas` | `string` | The transaction's maxPriorityFeePerGas, means miner tips.          |
-| `type`                 | `number` | must be 2, means eip1559 transaction fee                           |
-
-
-#### Sign Message
-
-**Different transaction types enum values**
-```typescript
-enum MessageTypes {
-    ETH_SIGN = 0,
-    PERSONAL_SIGN = 1,
-    TYPE_DATA_V1 = 2,
-    TYPE_DATA_V3 = 3,
-    TYPE_DATA_V4 = 4,
-}
-```
-
-##### ETH_SIGN
-```typescript
-let signParams: SignTxParams = {
-  privateKey: privateKey,
-  data:  {
-    type: MessageTypes.ETH_SIGN,
-    message: Buffer.from(ethUtil.stripHexPrefix("0x879a053d4800c6354e76c7985a865d2922c82fb5b3f4577b2fe08b998954f2e0"), "hex")
+async function main() {
+  const privateKey = process.env.ETHEREUM_PRIVATE_KEY;
+  if (!privateKey || !/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {
+    throw new Error('ETHEREUM_PRIVATE_KEY must be 32-byte 0x hex');
   }
+  const wallet = new EthWallet();
+  const result = await wallet.getNewAddress({ privateKey });
+  const validation = await wallet.validAddress({ address: result.address });
+  console.log('Address valid:', validation.isValid);
+}
+main().catch(() => { console.error('Address derivation failed'); process.exitCode = 1; });
+```
+
+For transaction signing, prepare `data` with the fields in the table above. Use integer strings; do not insert ETH floats or reuse stale nonce/gas/chain values. Token `useValue` behavior differs by branch: types 0/1 preserve value only when requested; types 2/4 reset it to zero for token transfers.
+
+## Source and validation navigation
+
+[Wallet and types](src/EthWallet.ts) · [API](src/api.ts) · [Message modes](src/message.ts) · [Tests](tests) · [ETH specification](ETH.md) · [Knowledge pages](../../context-kg/business/chains/ethereum) · [Development context](../../CLAUDE.md)
+
+Read the specification for protocol context, then verify the selected branch in source; historical comments and specs can differ. From this package directory, existing `npm run build` builds TypeScript and `npm test` runs Jest. Installed dependencies and built coin-base output are prerequisites. PQC-specific checks and runtime requirements are listed below.
+
+## Independent PQC message APIs
+
+The package root and `EthWallet` expose five asynchronous ML-DSA-65 methods.
+Use the existing mnemonic generation/recovery flow, derive an XKO private-key
+string from the mnemonic and an explicit PQC path, validate it to obtain the
+public key, then sign and verify. Private keys and signatures use ordinary
+`string` types following the existing wallet conventions. BaseWallet and
+existing ECDSA methods are unchanged.
+
+| Entry | Parameters | Result |
+| --- | --- | --- |
+| `getDerivedPQCPath` | `{ index: number }`, required uint31 | `Promise<string>` |
+| `derivePQCPrivateKey` | `{ mnemonic: string, hdPath: string, passphrase?: string }` | `Promise<string>`: seed-form XKO |
+| `validPQCPrivateKey` | `{ privateKey: string }` | `Promise<PQCPrivateKeyValidation>` |
+| `signPQCMessage` | `{ privateKey: string, data: { message, context? } }` | `Promise<string>` |
+| `verifyPQCMessage` | `{ signature, data: { publicKey, message, context? } }` | `Promise<boolean>` |
+
+Validation checks both the XKO envelope and native key material. Its result is
+`{ isValid: true, privateKey: string, publicKey: string }` or
+`{ isValid: false, privateKey: string }`. Check `isValid` before reading
+`publicKey`. Invalid XKO envelopes return false; malformed call parameters and
+backend/import/export failures reject, including ambiguous native DataError
+rejections for internally damaged expanded keys or unsupported formats. This replaces separate envelope checks
+and public-key import calls. Native non-extractable handles remain internal.
+
+```typescript
+import { EthWallet } from '@okxweb3/coin-ethereum';
+
+async function signBytes(mnemonic: string) {
+    const wallet = new EthWallet();
+    const hdPath = await wallet.getDerivedPQCPath({ index: 0 });
+    const privateKey = await wallet.derivePQCPrivateKey({ mnemonic, hdPath });
+    const key = await wallet.validPQCPrivateKey({ privateKey });
+    if (!key.isValid) throw new Error('Invalid PQC private key');
+    const data = { message: '0x0001ff', context: '0x64656d6f2f7631' };
+    const signature = await wallet.signPQCMessage({ privateKey, data });
+    return wallet.verifyPQCMessage({
+        signature, data: { ...data, publicKey: key.publicKey },
+    });
 }
 ```
 
-##### PERSONAL_SIGN
-```typescript
-let signParams: SignTxParams = {
-  privateKey: privateKey,
-  data: {
-    type: MessageTypes.PERSONAL_SIGN,
-    message: "Example `personal_sign` message"
-  }
-};
+The path must be `m/44'/60'/35699'/0'/index'`, with every level hardened and a
+canonical uint31 leaf. ECDSA paths, extra levels, leading zeros and old
+subRoot/masterSeed/index derivation inputs reject. The SDK-local derivation
+policy and existing ML-DSA-65 key identities are unchanged. BIP39 passphrase
+is optional and must match during recovery.
+
+Random-key generation, duplicate keypair derivation, public subroots, separate
+import/isPrivateKey and export/conversion entries have been removed. Derivation
+already returns portable seed XKO; no export step is required. Existing
+expanded XKO remains accepted for validation and signing, but expanded keys
+are no longer produced by the public API. Noble is now a development-only
+dependency used to construct historical compatibility fixtures.
+
+The algorithm is fixed to ML-DSA-65; explicit algorithm fields reject. All
+byte strings require a lowercase `0x` prefix and an even number of hex digits.
+Empty messages are allowed. Context defaults to empty and is limited to 255
+bytes. Signing uses pure ML-DSA over the supplied bytes without EIP-191
+prefixes, extra hashes, EIP-712 encoding or chain IDs. Verification requires
+`data.publicKey` and rejects top-level address recovery inputs. Public
+keys/signatures are 1952/3309 bytes. Invalid encodings reject; normally invalid
+signatures and valid encodings with wrong sizes return false. Backend errors
+propagate. Signatures are randomized.
+
+XKO is plaintext private-key encoding, not encryption or ownership proof.
+Never log input objects or validation results containing privateKey. The
+runtime is Node 24.8+ or a browser with the required native ML-DSA capabilities;
+package loading and legacy features remain lazy. Both XKO forms delegate to
+coin-base.mldsa.importPrivateKey. Ethereum no longer imports Node WebCrypto or
+KeyObject directly. Browser builds must select the published base browser mapping.
+Seed/raw-seed and expanded/PKCS#8 support must be verified separately; no minimum
+browser version is established by this fix. The base dependency now requires the stable published
+`@okxweb3/coin-base@^2.1.2`. Current source changes do not
+establish that an existing published artifact contains this contract.
+
+From the repository root:
+
+```sh
+npm run build:main --workspace @okxweb3/coin-ethereum
+npm test --workspace @okxweb3/coin-ethereum -- --runInBand --silent pqc
+npm test --workspace @okxweb3/coin-ethereum -- --runInBand --silent
+npm run test:browser:bundle --workspace @okxweb3/coin-ethereum
+# Requires a browser with native ML-DSA and permitted automation:
+npm run test:browser --workspace @okxweb3/coin-ethereum
+git diff --check
 ```
 
-##### TYPE_DATA_V1
-```typescript
-let param = {
-  privateKey: '0x49c0722d56d6bac802bdf5c480a17c870d1d18bc4355d8344aa05390eb778280',
-  data: {
-    type: 2,
-    message: '[{"type":"string","name":"Message","value":"Hi, Alice!"},{"type":"uint32","name":"A number","value":"1337"}]'
-  }
-}
-```
-
-##### TYPE_DATA_V3
-```typescript
-let param = {
-  privateKey: '0x49c0722d56d6bac802bdf5c480a17c870d1d18bc4355d8344aa05390eb778280',
-  data: {
-    type: 3,
-    message: '{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],"Person":[{"name":"name","type":"string"},{"name":"wallet","type":"address"}],"Mail":[{"name":"from","type":"Person"},{"name":"to","type":"Person"},{"name":"contents","type":"string"}]},"primaryType":"Mail","domain":{"name":"Ether Mail","version":"1","chainId":42,"verifyingContract":"0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC"},"message":{"from":{"name":"Cow","wallet":"0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826"},"to":{"name":"Bob","wallet":"0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"},"contents":"Hello, Bob!"}}'
-  }
-}
-```
-
-##### TYPE_DATA_V4
-```typescript
-let param = {
-  privateKey: '0x49c0722d56d6bac802bdf5c480a17c870d1d18bc4355d8344aa05390eb778280',
-  data: {
-    type: 4,
-    message: '{"domain":{"chainId":"42","name":"Ether Mail","verifyingContract":"0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC","version":"1"},"message":{"contents":"Hello, Bob!","from":{"name":"Cow","wallets":["0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826","0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF"]},"to":[{"name":"Bob","wallets":["0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB","0xB0BdaBea57B0BDABeA57b0bdABEA57b0BDabEa57","0xB0B0b0b0b0b0B000000000000000000000000000"]}]},"primaryType":"Mail","types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],"Group":[{"name":"name","type":"string"},{"name":"members","type":"Person[]"}],"Mail":[{"name":"from","type":"Person"},{"name":"to","type":"Person[]"},{"name":"contents","type":"string"}],"Person":[{"name":"name","type":"string"},{"name":"wallets","type":"address[]"}]}}'
-  }
-}
-```
-
-#### Signing with a hardware wallet
-
-##### Build raw transaction
-```typescript
-import { EthWallet } from "@okxweb3/coin-ethereum"
-
-let wallet = new EthWallet();
-let ethTxParams = {
-    to: "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-    value: 1,
-    nonce: 5,
-    gasPrice: "100000000000",
-    gasLimit: 21000,
-    chainId: 42,
-};
-
-let signParams = {
-    data: ethTxParams
-};
-const rawTx = await wallet.getHardWareRawTransaction(signParams);
-console.info(rawTx);
-```
-
-**input param**
-
-```typescript
-let param = {
-    data: {
-        to: "0xee7c7f76795cd0cab3885fee6f2c50def89f48a3",
-        value: 1,
-        nonce: 5,
-        gasPrice: "100000000000",
-        gasLimit: 21000,
-        chainId: 42,
-    }
-}
-```
-
-
-##### Build signed transaction
-
-```typescript
-import { EthWallet } from "@okxweb3/coin-ethereum"
-
-let wallet = new EthWallet();
-const hardwareRawTransactionParam = {
-    raw: rawTx,
-    r: r,
-    s: s,
-    v: v,
-}
-const signedTx = await wallet.getHardWareSignedTransaction(hardwareRawTransactionParam);
-```
+See the [integration guide, types and migration table](../../docs/coins/ethereum-pqc.md)
+and [PQC tests](tests/pqc.test.ts). Browser bundle checks use crypto-browserify
+without webcrypto/createPrivateKey/KeyObject. All PQC cases and fixtures live in
+pqc.test.ts. Its optional browser case is skipped in normal Jest runs and enabled
+by the browser commands above; no separate browser scripts or VM runner remain.
+Bundle success is not actual-browser evidence. Local Chrome 159 automation was blocked by
+administrator policy, so real browser, Extension and SES compatibility remain
+unverified; see the integration guide for the reproducible test runner.
 
 ## License
 
-[MPL-2.0](<https://tldrlegal.com/license/mozilla-public-license-2.0-(mpl-2)>)
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); this guide does not change license declarations.

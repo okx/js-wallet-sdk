@@ -336,11 +336,26 @@ Point.fromJSON = function fromJSON(curve, obj, red) {
   if (typeof obj === 'string')
     obj = JSON.parse(obj);
   var res = curve.point(obj[0], obj[1], red);
+  // Reject points that are not on the curve. A deserialized off-curve point fed into
+  // scalar multiplication enables invalid-curve attacks; validate the top-level point
+  // and every precomputed sub-point below.
+  //
+  // `curve.a` is undefined while the curve itself is still being constructed (the base
+  // constructor builds the generator before ShortCurve assigns a/b). In that bootstrap
+  // case validation is skipped here — the trusted built-in generator is instead checked
+  // by PresetCurve's `assert(g.validate())` / `g*n == O`. Once the curve is initialised,
+  // every fromJSON call (i.e. untrusted runtime deserialization) is validated.
+  var canValidate = curve.a !== undefined;
+  if (canValidate && !res.validate())
+    throw new Error('Point.fromJSON: point not on curve');
   if (!obj[2])
     return res;
 
   function obj2point(obj) {
-    return curve.point(obj[0], obj[1], red);
+    var p = curve.point(obj[0], obj[1], red);
+    if (canValidate && !p.validate())
+      throw new Error('Point.fromJSON: precomputed point not on curve');
+    return p;
   }
 
   var pre = obj[2];

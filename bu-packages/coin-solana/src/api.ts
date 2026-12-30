@@ -227,7 +227,7 @@ export async function appendTokenBurnInstruction(
 }
 
 export type SignMessageExtra = {
-    encoding: string;
+    encoding?: 'base58' | 'base64';
 };
 export async function signMessage(
     message: string,

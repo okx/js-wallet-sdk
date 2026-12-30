@@ -12,6 +12,7 @@ export const VECTOR = 'vector';
 export const OPTION = 'Option';
 export const CALL_ARG = 'CallArg';
 export const TYPE_TAG = 'TypeTag';
+const TYPE_TAG_STRING = 'TypeTagString';
 export const OBJECT_ARG = 'ObjectArg';
 export const PROGRAMMABLE_TX_BLOCK = 'ProgrammableTransaction';
 export const PROGRAMMABLE_CALL_INNER = 'ProgrammableMoveCall';
@@ -84,10 +85,27 @@ export const builder = new BCS(bcs)
      * so this call serves a utility function.
      */
     MakeMoveVec: {
-      type: [OPTION, TYPE_TAG],
+      type: [OPTION, TYPE_TAG_STRING],
       objects: [VECTOR, ARGUMENT],
     },
+    Upgrade: {
+      modules: [VECTOR, [VECTOR, BCS.U8]],
+      dependencies: [VECTOR, BCS.ADDRESS],
+      package: BCS.ADDRESS,
+      ticket: ARGUMENT,
+    },
   });
+
+builder.registerType(
+  TYPE_TAG_STRING,
+  function (this: BCS, writer, data: string | TypeTag, typeParams, typeMap) {
+    const tag = typeof data === 'string' ? TypeTagSerializer.parseFromStr(data, true) : data;
+    return this.getTypeInterface(TYPE_TAG)._encodeRaw.call(this, writer, tag, typeParams, typeMap);
+  },
+  function (this: BCS, reader, typeParams, typeMap) {
+    return this.getTypeInterface(TYPE_TAG)._decodeRaw.call(this, reader, typeParams, typeMap);
+  },
+);
 
 /**
  * Utilities for better decoding.

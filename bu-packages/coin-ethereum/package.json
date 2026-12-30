@@ -1,6 +1,6 @@
 {
   "name": "@okxweb3/coin-ethereum",
-  "version": "2.4.12",
+  "version": "2.5.5",
   "description": "An Ethereum SDK for building Web3 wallets and applications.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,7 +14,9 @@
     "test:coverage": "jest --coverage",
     "test:coverage:watch": "jest --coverage --watch",
     "test:ci": "jest --ci --coverage --coverageReporters=lcov --coverageReporters=text",
-    "test:debug": "jest --detectOpenHandles --forceExit"
+    "test:debug": "jest --detectOpenHandles --forceExit",
+    "test:browser:bundle": "npm run build:main && PQC_BROWSER_BUNDLE_TEST=1 node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand pqc-browser.test.ts --testNamePattern=\"browser bundle\"",
+    "test:browser": "npm run build:main && PQC_BROWSER_TEST=1 node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand pqc-browser.test.ts --testNamePattern=\"browser bundle\""
   },
   "repository": {
     "type": "git",
@@ -38,11 +40,18 @@
   "files": [
     "dist"
   ],
-  "devDependencies": {},
+  "devDependencies": {
+    "@noble/post-quantum": "0.4.1",
+    "crypto-browserify": "3.12.0",
+    "esbuild": "0.28.2",
+    "esbuild-plugin-polyfill-node": "0.3.0",
+    "playwright-core": "1.65.1"
+  },
   "dependencies": {
     "@metamask/eth-sig-util": "8.2.0",
-    "@okxweb3/coin-base": "^2.0.7",
-    "@okxweb3/crypto-lib": "2.0.6",
+    "@metamask/key-tree": "10.1.1",
+    "@okxweb3/coin-base": "^2.1.2",
+    "@okxweb3/crypto-lib": "2.1.0",
     "ethereum-cryptography": "3.1.0",
     "superstruct": "1.0.4"
   }

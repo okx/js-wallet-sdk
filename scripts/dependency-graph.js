@@ -81,7 +81,7 @@ function displayDependencyGraph(graph) {
   
   Object.entries(graph).forEach(([pkgName, info]) => {
     console.log(`\n🔸 ${pkgName} (v${info.version})`);
-    console.log('   📍 Location:', pkgName.replace('@ok/', 'bu-packages/'));
+    console.log('   📍 Location:', pkgName.replace('@okxweb3/', 'bu-packages/'));
     
     if (info.internalDeps.length > 0) {
       console.log('   🔗 Internal dependencies:');

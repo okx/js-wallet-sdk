@@ -1,0 +1,4 @@
+include:
+  - project: 'devops-public/ci-projects'
+    ref: master
+    file: 'fe/npm-publish-sonar.yml'

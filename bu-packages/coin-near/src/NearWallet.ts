@@ -138,10 +138,22 @@ export type DelKeyParams = {
 };
 
 export class NearWallet extends BaseWallet {
+    /**
+     * Returns the BIP44 HD derivation path for NEAR (coin type 397).
+     *
+     * @param param - Derivation path parameters
+     * @param param.index - Account index (0-based); required
+     * @returns BIP44 path string, e.g. "m/44'/397'/0'"
+     */
     async getDerivedPath(param: GetDerivedPathParam): Promise<any> {
         return `m/44'/397'/${param.index}'`;
     }
 
+    /**
+     * Generates a random Ed25519 private key encoded in NEAR's canonical Base58 format.
+     *
+     * @returns Private key string in `ed25519:<Base58(seed+pubkey)>` format (64-byte concatenation of seed and public key, Base58-encoded)
+     */
     async getRandomPrivateKey(): Promise<any> {
         try {
             const privateKeyHex = signUtil.ed25519.ed25519_getRandomPrivateKey(
@@ -161,6 +173,14 @@ export class NearWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Derives an Ed25519 private key from a mnemonic phrase and HD path, encoded in NEAR's canonical Base58 format.
+     *
+     * @param param - Derivation parameters
+     * @param param.mnemonic - BIP39 mnemonic phrase; required
+     * @param param.hdPath - BIP44 derivation path (e.g. `"m/44'/397'/0'"`); required
+     * @returns Private key string in `ed25519:<Base58(seed+pubkey)>` format
+     */
     async getDerivedPrivateKey(param: DerivePriKeyParams): Promise<any> {
         try {
             const privateKeyHex =
@@ -182,6 +202,13 @@ export class NearWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Derives a NEAR address and Ed25519 public key from a private key.
+     *
+     * @param param - Address generation parameters
+     * @param param.privateKey - Ed25519 private key in one of the accepted formats: `ed25519:<Base58(seed+pubkey)>`, a 32/64-byte hex string with `0x`/`0X` prefix, or a raw 32/64-byte hex string without prefix; required
+     * @returns Object with shape `{address: string, publicKey: string}` where `address` is the 64-char lowercase hex implicit account ID and `publicKey` is the Base58-encoded Ed25519 public key
+     */
     async getNewAddress(param: NewAddressParams): Promise<any> {
         try {
             if (!param.privateKey) {
@@ -225,8 +252,17 @@ export class NearWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Validates a NEAR Ed25519 private key in hex or `ed25519:<Base58>` format.
+     *
+     * @param param - Validation parameters
+     * @param param.privateKey - Private key to validate; accepted formats: `ed25519:<Base58(seed+pubkey)>`, hex string with or without `0x` prefix; required
+     * @returns Object with shape `{isValid: boolean, privateKey: string}` where `isValid` indicates whether the key is a valid Ed25519 seed
+     */
     async validPrivateKey(param: ValidPrivateKeyParams): Promise<any> {
-        const key = param.privateKey.startsWith('0x')
+        const key =
+            param.privateKey.startsWith('0x') ||
+            param.privateKey.startsWith('0X')
             ? param.privateKey
             : '0x' + param.privateKey;
         let isValid: boolean;
@@ -257,35 +293,49 @@ export class NearWallet extends BaseWallet {
         return Promise.resolve(data);
     }
 
-    getBase58Address(privateKey: string) {
+    private getPrivateKeyBytes(privateKey: string): Uint8Array {
+        const isHexPrefixed =
+            privateKey.startsWith('0x') || privateKey.startsWith('0X');
+        const hex = isHexPrefixed ? privateKey.substring(2) : privateKey;
+
+        if (base.isHexString('0x' + hex)) {
+            checkPrivateKey(privateKey);
+            return base.fromHex(hex);
+        }
+
         const parts = privateKey.split(':');
         if (parts.length != 2 || parts[0] != 'ed25519') {
             throw NewAddressError;
         }
-        const pk = base.fromBase58(parts[1]);
-        const seedHex = base.toHex(pk.slice(0, 32));
+        const privateKeyBytes = base.fromBase58(parts[1]);
+        checkPrivateKey(base.toHex(privateKeyBytes));
+        return privateKeyBytes;
+    }
+
+    getBase58Address(privateKey: string) {
+        const privateKeyBytes = this.getPrivateKeyBytes(privateKey);
+        const seedHex = base.toHex(privateKeyBytes.slice(0, 32));
         return getAddress(seedHex);
     }
 
     getPrvFromBase58(privateKey: string) {
-        const parts = privateKey.split(':');
-        if (parts.length != 2 || parts[0] != 'ed25519') {
-            throw NewAddressError;
-        }
-        const pk = base.fromBase58(parts[1]);
-        return base.toHex(pk);
+        return base.toHex(this.getPrivateKeyBytes(privateKey));
     }
 
     getBase58Pubkey(privateKey: string) {
-        const parts = privateKey.split(':');
-        if (parts.length != 2 || parts[0] != 'ed25519') {
-            throw NewAddressError;
-        }
-        const pk = base.fromBase58(parts[1]);
-        const seedHex = base.toHex(pk.slice(0, 32));
+        const privateKeyBytes = this.getPrivateKeyBytes(privateKey);
+        const seedHex = base.toHex(privateKeyBytes.slice(0, 32));
         return publicKeyFromSeed(seedHex);
     }
 
+    /**
+     * Signs an arbitrary message with an Ed25519 key for NEAR off-chain use cases (e.g. wallet authentication).
+     *
+     * @param params - Signing parameters
+     * @param params.privateKey - Ed25519 private key in `ed25519:<Base58(seed+pubkey)>` format, or a 32/64-byte hex string (with or without `0x` prefix)
+     * @param params.message - The message to sign; can be a string or JSON-serializable object
+     * @returns Hex-encoded Ed25519 signature (128 hex chars, 64 bytes)
+     */
     async signCommonMsg(params: SignCommonMsgParams): Promise<any> {
         let privateKey =
             params.privateKey.startsWith('0x') ||
@@ -312,6 +362,19 @@ export class NearWallet extends BaseWallet {
         });
     }
 
+    /**
+     * Signs a NEP-413 off-chain message payload for NEAR wallet authentication flows.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Ed25519 private key in `ed25519:<Base58(seed+pubkey)>` format, or a 32/64-byte hex string (with or without `0x` prefix)
+     * @param param.data - NEP-413 message parameters
+     * @param param.data.message - Human-readable message string to sign (e.g. `'log me in'`)
+     * @param param.data.recipient - The dApp origin or URL that requested the signature (e.g. `'http://localhost:3000'`)
+     * @param param.data.nonce - Exactly 32-byte `Buffer` used to prevent replay attacks
+     * @param param.data.callbackUrl - Optional URL the wallet should redirect to after signing
+     * @param param.data.state - Optional opaque string passed through to the callback
+     * @returns Base64-encoded Ed25519 signature (88 chars) of the SHA-256 hash of the Borsh-encoded `MessagePayload`
+     */
     async signMessage(param: SignTxParams): Promise<string> {
         if (!param.privateKey) {
             return Promise.reject(`${InvalidPrivateKeyError}: cannot be empty`);
@@ -348,15 +411,44 @@ export class NearWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Signs a NEAR on-chain transaction and returns a Base64-encoded Borsh-serialized `SignedTransaction` ready for broadcast.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Ed25519 private key in `ed25519:<Base58(seed+pubkey)>` format or as a 32/64-byte hex string with an optional `0x`/`0X` prefix
+     * @param param.data - Transaction-type-specific data object; the `type` field (a `NearTypes` enum value) selects the transaction shape:
+     * @param param.data.type - `NearTypes.TransferNear` (0), `TransferToken` (1), `DAppTx` (2), `DAppTxs` (3), `AddKey` (4), or `DelKey` (5)
+     * @param param.data.blockHash - Recent block hash, Base58-encoded (must be within ~24 h of the current block); decoded to 32 bytes internally
+     * @param param.data.nonce - Per-access-key nonce for `(signer_id, public_key)` — NOT a per-account nonce
+     * @param param.data.from - Signer account ID; if empty or omitted, the address derived from `privateKey` is used
+     * @param param.data.receiverId - Recipient account ID (named or 64-char implicit hex); for `TransferToken`, this is the token recipient, while the NEAR tx `receiver_id` is the FT contract
+     * @param param.data.amount - Transfer amount as a yoctoNEAR decimal string (e.g. `'1000000000000000000000000'` = 1 NEAR); used for `TransferNear`
+     * @param param.data.contract - FT contract account ID (used for `TransferToken` only)
+     * @param param.data.depositGas - Gas for `storage_deposit` call as a yoctoNEAR string (used for `TransferToken` with `shouldDeposit: true`)
+     * @param param.data.transferGas - Gas for `ft_transfer` call as a yoctoNEAR string (used for `TransferToken`)
+     * @param param.data.depositValue - NEAR deposit for `storage_deposit` as a yoctoNEAR string (used for `TransferToken` with `shouldDeposit: true`)
+     * @param param.data.minTransferTokenValue - Minimum NEAR deposit for `ft_transfer` as a yoctoNEAR string (used for `TransferToken`)
+     * @param param.data.shouldDeposit - If `true`, prepends a `storage_deposit` action before `ft_transfer` (used for `TransferToken`)
+     * @param param.data.actions - Array of `ActionParams` `{methodName, args, gas?, deposit?}` for `DAppTx` (single receiver) or per-transaction for `DAppTxs`
+     * @param param.data.transactions - Array of `{receiverId, actions[]}` for `DAppTxs` batch; each tx's nonce is `data.nonce + index`
+     * @param param.data.publicKey - Base58 public key to add or delete (used for `AddKey` and `DelKey`)
+     * @param param.data.accessKeyUseFull - `true` for FullAccess key, `false` for FunctionCall key (used for `AddKey`)
+     * @param param.data.accessKeyReceiverId - Contract account the FunctionCall key is restricted to (required when `accessKeyUseFull: false`)
+     * @param param.data.accessKeyMethodNames - Allowed method names for the FunctionCall key (required when `accessKeyUseFull: false`)
+     * @param param.data.accessKeyAllowance - yoctoNEAR allowance for the FunctionCall key as a decimal string (required when `accessKeyUseFull: false`)
+     * @returns Base64-encoded Borsh `SignedTransaction` string for single-tx types, or an array of such strings for `DAppTxs`
+     */
     async signTransaction(param: SignTxParams): Promise<any> {
         try {
             if (!param.privateKey) {
                 return Promise.reject(InvalidPrivateKeyError);
             }
             const type = param.data.type || 0;
-            const addr = this.getBase58Address(param.privateKey);
-            const publicKey = this.getBase58Pubkey(param.privateKey);
-            const prvHex = this.getPrvFromBase58(param.privateKey);
+            const privateKeyBytes = this.getPrivateKeyBytes(param.privateKey);
+            const seedHex = base.toHex(privateKeyBytes.slice(0, 32));
+            const addr = getAddress(seedHex);
+            const publicKey = publicKeyFromSeed(seedHex);
+            const prvHex = base.toHex(privateKeyBytes);
             if (type === NearTypes.TransferNear) {
                 let data = param.data as TransferParams;
 
@@ -580,6 +672,13 @@ export class NearWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Validates a NEAR account address (named account or 64-char implicit hex account).
+     *
+     * @param param - Validation parameters
+     * @param param.address - NEAR account ID to validate; required
+     * @returns Object with shape `{isValid: boolean, address: string}` where `isValid` indicates whether the address conforms to NEAR account ID rules
+     */
     async validAddress(param: ValidAddressParams): Promise<any> {
         let isValid = false;
         try {

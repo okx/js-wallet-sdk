@@ -21,7 +21,7 @@ import { ObjectId } from '../types/common';
 import { TRANSACTION_TYPE, WellKnownEncoding, create } from './utils';
 
 const option = <T extends Struct<any, any>>(some: T) =>
-  union([object({ None: literal(null) }), object({ Some: some })]);
+  union([object({ None: union([literal(null), literal(true)]) }), object({ Some: some })]);
 
 export const TransactionBlockInput = object({
   kind: literal('Input'),
@@ -109,6 +109,14 @@ export const PublishTransaction = object({
 });
 export type PublishTransaction = Infer<typeof PublishTransaction>;
 
+const UpgradeTransaction = object({
+  kind: literal('Upgrade'),
+  modules: array(array(integer())),
+  dependencies: array(ObjectId),
+  package: ObjectId,
+  ticket: TransactionArgument,
+});
+
 const TransactionTypes = [
   MoveCallTransaction,
   TransferObjectsTransaction,
@@ -116,6 +124,7 @@ const TransactionTypes = [
   MergeCoinsTransaction,
   PublishTransaction,
   MakeMoveVecTransaction,
+  UpgradeTransaction,
 ] as const;
 
 export const TransactionType = union([...TransactionTypes]);

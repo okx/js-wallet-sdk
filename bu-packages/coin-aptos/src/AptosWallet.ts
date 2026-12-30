@@ -259,10 +259,22 @@ export type AptosSimulateParam = {
 };
 
 export class AptosWallet extends BaseWallet {
+    /**
+     * Derives the Aptos BIP44 HD path for a given account index.
+     *
+     * @param param - Derivation parameters
+     * @param param.index - Account index (0-based); required
+     * @returns BIP44 path string, e.g. "m/44'/637'/0'/0'/0'"
+     */
     async getDerivedPath(param: GetDerivedPathParam): Promise<any> {
         return `m/44'/637'/${param.index}'/0'/0'`;
     }
 
+    /**
+     * Generates a random Ed25519 private key for use with Aptos.
+     *
+     * @returns `0x`-prefixed 64-character hex string representing a random 32-byte Ed25519 private key
+     */
     async getRandomPrivateKey(): Promise<any> {
         try {
             return Promise.resolve(
@@ -274,6 +286,14 @@ export class AptosWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Derives an Ed25519 private key from a mnemonic phrase using the given HD path.
+     *
+     * @param param - Derivation parameters
+     * @param param.mnemonic - BIP39 mnemonic phrase; required
+     * @param param.hdPath - BIP44 derivation path string, e.g. "m/44'/637'/0'/0'/0'"; required
+     * @returns `0x`-prefixed 64-character hex string of the derived 32-byte Ed25519 private key
+     */
     async getDerivedPrivateKey(param: DerivePriKeyParams): Promise<any> {
         try {
             const key = await signUtil.ed25519.ed25519_getDerivedPrivateKey(
@@ -311,6 +331,14 @@ export class AptosWallet extends BaseWallet {
         return base.toHex(txHash, true);
     }
 
+    /**
+     * Derives an Aptos address and public key from a private key.
+     *
+     * @param param - Address generation parameters
+     * @param param.privateKey - `0x`-prefixed hex-encoded Ed25519 private key (32-byte seed or 64-byte full key); required
+     * @param param.addressType - Optional address format; pass `'short'` to get a short (leading-zero-stripped) address, omit for full 0x-prefixed 64-char address
+     * @returns Object with `address` (hex string) and `publicKey` (hex string)
+     */
     getNewAddress(param: NewAddressParams): Promise<any> {
         try {
             if (!this.checkPrivateKey(param.privateKey)) {
@@ -334,6 +362,13 @@ export class AptosWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Validates an Aptos Ed25519 private key.
+     *
+     * @param param - Validation parameters
+     * @param param.privateKey - Hex-encoded private key to validate; accepted with or without `0x` prefix
+     * @returns Object with `isValid` (boolean) and `privateKey` (the original key string)
+     */
     validPrivateKey(param: ValidPrivateKeyParams): Promise<any> {
         let isValid = this.checkPrivateKey(param.privateKey);
         const data: ValidPrivateKeyData = {
@@ -343,6 +378,17 @@ export class AptosWallet extends BaseWallet {
         return Promise.resolve(data);
     }
 
+    /**
+     * Builds a BCS-encoded simulate transaction (unsigned, with zeroed signature) for fee estimation.
+     *
+     * @param param - Simulate transaction parameters
+     * @param param.publicKey - Hex-encoded 32-byte Ed25519 public key of the sender; required
+     * @param param.data - An `AptosSimulateParam` object describing the simulate transaction type and payload
+     * @param param.data.type - Simulate variant: `'simulate_transfer'`, `'simulate_token_transfer'`, `'simulate_fungible_asset_transfer'`, or `'simulate_dapp'`
+     * @param param.data.base - Common transaction fields: `sequenceNumber`, `chainId`, `maxGasAmount`, `gasUnitPrice`, `expirationTimestampSecs` (all decimal strings)
+     * @param param.data.data - Type-specific payload matching the chosen simulate type
+     * @returns Hex string of the BCS-encoded simulate transaction (no `0x` prefix)
+     */
     async buildSimulateTx(param: BuildSimulateTxParams): Promise<any> {
         const publicKey = base.fromHex(param.publicKey);
         const pubKey = new Ed25519PublicKey(Uint8Array.from(publicKey));
@@ -505,6 +551,17 @@ export class AptosWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Signs an Aptos transaction and returns the BCS-encoded signed transaction as a hex string.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - `0x`-prefixed hex-encoded Ed25519 private key (32-byte seed or 64-byte full key)
+     * @param param.data - An `AptosParam` object describing the transaction type and payload
+     * @param param.data.type - Transaction variant, e.g. `'transfer'`, `'tokenTransfer'`, `'dapp'`, `'signTx'`, etc.
+     * @param param.data.base - Common transaction fields: `sequenceNumber`, `chainId` (1=mainnet, 2=testnet), `maxGasAmount`, `gasUnitPrice`, `expirationTimestampSecs` (all decimal strings). Set `withFeePayer: true` to use the v2 sponsored-tx path.
+     * @param param.data.data - Type-specific payload. For `'transfer'`: `{ recipientAddress, amount }` (amount in Octas). For `'tokenTransfer'`/`'tokenTransferV2'`: `{ tyArg, recipientAddress, amount }`. For `'signTx'`/`'signAsFeePayer'`: `{ rawTxn, type }` where `rawTxn` is a BCS hex string.
+     * @returns For most types: hex string of the BCS-encoded signed transaction (no `0x` prefix). For `'signTx'`/`'signAsFeePayer'`: `{ rawTxn: string, accAuthenticator: string }`. For `'simple_transaction'`: `{ rawTransaction: string, senderSignature: string }`.
+     */
     async signTransaction(param: SignTxParams): Promise<any> {
         if (!param.privateKey) {
             return Promise.reject(InvalidPrivateKeyError);
@@ -1235,6 +1292,13 @@ export class AptosWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Validates an Aptos address format.
+     *
+     * @param param - Validation parameters
+     * @param param.address - Aptos address string to validate; accepted formats are `0x` followed by 62-64 hex chars, or 64 bare hex chars
+     * @returns Object with `isValid` (boolean) and `address` (the original address string)
+     */
     validAddress(param: ValidAddressParams): Promise<any> {
         let isValid: boolean;
         try {
@@ -1257,6 +1321,14 @@ export class AptosWallet extends BaseWallet {
         return Promise.resolve(data);
     }
 
+    /**
+     * Signs a raw string message with an Ed25519 private key and returns the hex-encoded signature (no `0x` prefix).
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - `0x`-prefixed hex-encoded Ed25519 private key (32-byte seed or 64-byte full key)
+     * @param param.data - The message string to sign (arbitrary UTF-8)
+     * @returns Hex-encoded 64-byte Ed25519 signature without `0x` prefix
+     */
     async signMessage(param: SignTxParams): Promise<string> {
         if (!param.privateKey) {
             return Promise.reject(`${InvalidPrivateKeyError}: cannot be empty`);
@@ -1283,6 +1355,15 @@ export class AptosWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Signs a structured common message using Ed25519 and returns the hex-encoded signature (no `0x` prefix).
+     *
+     * @param params - Signing parameters
+     * @param params.privateKey - Hex-encoded Ed25519 private key; accepted with or without `0x` prefix, and with `ed25519-priv-` prefix
+     * @param params.message - The message object to sign (will be JSON-serialized before signing)
+     * @param params.signType - Optional signing type override; defaults to `SignType.ED25519`
+     * @returns Hex-encoded 64-byte Ed25519 signature without `0x` prefix
+     */
     async signCommonMsg(params: SignCommonMsgParams): Promise<any> {
         if (!this.checkPrivateKey(params.privateKey)) {
             return Promise.reject('check privateKey error');
@@ -1295,6 +1376,21 @@ export class AptosWallet extends BaseWallet {
         });
     }
 
+    /**
+     * Signs a dApp AIP-compatible structured message following the Aptos `APTOS\n...` full-message format and returns a `SignMessageByPayloadResponse`.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - `0x`-prefixed hex-encoded Ed25519 private key (32-byte seed or 64-byte full key)
+     * @param param.data - A `SignMessagePayload` object describing the message to sign
+     * @param param.data.message - The user-visible message string to be signed
+     * @param param.data.nonce - A nonce string generated by the dApp to prevent replay attacks
+     * @param param.data.address - If `true`, the signer's address is prepended to the full message
+     * @param param.data.application - If `true`, the dApp domain (`dAppDomain`) is prepended to the full message
+     * @param param.data.dAppDomain - Domain string for the dApp (used when `application` is `true`)
+     * @param param.data.chainId - If `true`, the chain ID (`chain_id`) is prepended to the full message
+     * @param param.data.chain_id - The chain ID integer to embed when `chainId` is `true` (1=mainnet, 2=testnet)
+     * @returns `SignMessageByPayloadResponse` containing `signature` (hex, no `0x`), `fullMessage`, `prefix`, `message`, `nonce`, and optional `address`, `application`, `chainId`
+     */
     async signMessageByPayload(
         param: SignMessageByPayloadParams
     ): Promise<any> {
@@ -1368,6 +1464,14 @@ export class AptosWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Validates a BCS-encoded signed transaction and verifies its Ed25519 signature.
+     *
+     * @param param - Validation parameters
+     * @param param.tx - Hex-encoded BCS-serialized `SignedTransaction`; required
+     * @param param.data - Optional object with `skipCheckSign` (boolean); set to `true` to skip signature verification
+     * @returns JSON string of the deserialized `SignedTransaction` object
+     */
     async validSignedTransaction(
         param: ValidSignedTransactionParams
     ): Promise<any> {

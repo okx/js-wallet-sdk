@@ -122,7 +122,22 @@ KeyPair.prototype.verify = function verify(msg, signature) {
   return this.ec.verify(msg, signature, this);
 };
 
+// Never render the private scalar: this string can leak into logs, crash dumps or
+// test diffs. Use the explicit getPrivate() accessor when the raw value is required.
 KeyPair.prototype.inspect = function inspect() {
-  return '<Key priv: ' + (this.priv && this.priv.toString(16, 2)) +
+  return '<Key priv: ' + (this.priv ? '<redacted>' : null) +
          ' pub: ' + (this.pub && this.pub.inspect()) + ' >';
+};
+
+// Guard Node's util.inspect / console.log so they cannot dump the internal priv BN.
+KeyPair.prototype[Symbol.for('nodejs.util.inspect.custom')] = function() {
+  return this.inspect();
+};
+
+// Guard JSON.stringify, which the inspect hooks above do not cover: bn.js serializes a
+// BN as its hex string, so without this a key pair swept into a serialized object (a
+// structured logger's context, an error report, a cache) emits the private scalar in
+// full. Use the explicit getPrivate() accessor when the raw value is required.
+KeyPair.prototype.toJSON = function toJSON() {
+  return '<KeyPair redacted>';
 };

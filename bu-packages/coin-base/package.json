@@ -1,15 +1,21 @@
 {
   "name": "@okxweb3/coin-base",
-  "version": "2.0.7",
+  "version": "2.1.2",
   "description": "A base package for @okxweb3/coin-*",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "browser": {
+    "./dist/mldsa/platform.js": "./dist/mldsa/platform.browser.js"
+  },
   "scripts": {
     "build": "run-s clean build:main",
     "build:main": "tsc -p tsconfig.json",
     "clean": "rimraf dist tsconfig.tsbuildinfo",
     "prepublishOnly": "node ../../scripts/dep-version-check.js",
     "test": "jest",
+    "test:browser": "npm run build:main && node tests/browser/run.cjs",
+    "test:browser:bundle": "npm run build:main && node tests/browser/check-bundle.cjs",
+    "test:browser:types": "tsc -p tests/browser/tsconfig.json",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "test:coverage:watch": "jest --coverage --watch",
@@ -37,8 +43,9 @@
     "dist"
   ],
   "dependencies": {
+    "@metamask/key-tree": "10.1.1",
     "@noble/hashes": "1.7.2",
-    "@okxweb3/crypto-lib": "2.0.6",
+    "@okxweb3/crypto-lib": "2.1.0",
     "@scure/base": "1.2.6",
     "@types/bn.js": "4.11.6",
     "bignumber.js": "9.1.2",
@@ -49,7 +56,10 @@
     "typeforce": "1.18.0"
   },
   "devDependencies": {
+    "@noble/post-quantum": "0.4.1",
     "@types/randombytes": "^2.0.0",
-    "patch-package": "^8.0.0"
+    "esbuild": "0.28.2",
+    "patch-package": "^8.0.0",
+    "playwright-core": "1.65.1"
   }
 }

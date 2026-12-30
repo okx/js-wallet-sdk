@@ -1607,4 +1607,178 @@ describe('address', () => {
             expect(pToBufferLE(n, w + 2).toString('hex')).toBe(expectedLEW2);
         }
     });
+
+    // ---- coverage: v0 compute-budget branches + validSignedTransaction paths ----
+    const COV_ADDR = 'J44uzihE3Ty2YBdMsLwCE3hV5uf2q2hRJQMnW2NGqPfo'; // address of privateKeyBase58 (548yT…)
+    const COV_TO = '7NRmECq1R4tCtXNvmvDAuXmii3vN1J9DRZWhMCuuUnkM';
+    const COV_BH = '6t1qEvLH5uC9NMmMTPhaE9tAaWdk1qvBjqsKsKNPB7sX';
+    const COV_MINT = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
+
+    test('signTransaction transfer v0 with compute budget', async () => {
+        const wallet = new SolWallet();
+        const tx = await wallet.signTransaction({
+            privateKey: privateKeyBase58,
+            data: {
+                type: 'transfer',
+                payer: COV_ADDR,
+                blockHash: COV_BH,
+                from: COV_ADDR,
+                to: COV_TO,
+                amount: 1000000,
+                version: 0,
+                computeUnitLimit: 140000,
+                computeUnitPrice: 10,
+            },
+        });
+        expect(typeof tx).toBe('string');
+    });
+
+    test('signTransaction tokenTransfer v0 with compute budget', async () => {
+        const wallet = new SolWallet();
+        const tx = await wallet.signTransaction({
+            privateKey: privateKeyBase58,
+            data: {
+                type: 'tokenTransfer',
+                payer: COV_ADDR,
+                blockHash: COV_BH,
+                from: COV_ADDR,
+                to: COV_TO,
+                amount: 100000,
+                mint: COV_MINT,
+                createAssociatedAddress: true,
+                token2022: false,
+                version: 0,
+                computeUnitLimit: 140000,
+                computeUnitPrice: 10,
+            },
+        });
+        expect(typeof tx).toBe('string');
+    });
+
+    test('getSerializedTransaction transfer v0 with compute budget', async () => {
+        const wallet = new SolWallet();
+        const tx = await wallet.getSerializedTransaction({
+            privateKey: privateKeyBase58,
+            data: {
+                type: 'transfer',
+                payer: COV_ADDR,
+                blockHash: COV_BH,
+                from: COV_ADDR,
+                to: COV_TO,
+                amount: 1000000,
+                version: 0,
+                needPriorityFee: true,
+                computeUnitLimit: 140000,
+                computeUnitPrice: 10,
+            },
+        });
+        expect(typeof tx).toBe('string');
+    });
+
+    test('getSerializedTransaction tokenTransfer v0 with compute budget', async () => {
+        const wallet = new SolWallet();
+        const tx = await wallet.getSerializedTransaction({
+            privateKey: privateKeyBase58,
+            data: {
+                type: 'tokenTransfer',
+                payer: COV_ADDR,
+                blockHash: COV_BH,
+                from: COV_ADDR,
+                to: COV_TO,
+                amount: 100000,
+                mint: COV_MINT,
+                createAssociatedAddress: true,
+                token2022: false,
+                version: 0,
+                needPriorityFee: true,
+                computeUnitLimit: 140000,
+                computeUnitPrice: 10,
+            },
+        });
+        expect(typeof tx).toBe('string');
+    });
+
+    test('signTransaction transfer with empty privateKey returns unsigned hex', async () => {
+        const wallet = new SolWallet();
+        const tx = await wallet.signTransaction({
+            privateKey: '',
+            data: {
+                type: 'transfer',
+                payer: COV_ADDR,
+                blockHash: COV_BH,
+                from: COV_ADDR,
+                to: COV_TO,
+                amount: 1000,
+            },
+        });
+        expect(typeof tx).toBe('string');
+        expect(tx).toMatch(/^[0-9a-f]+$/i); // hex (unsigned, no key)
+    });
+
+    test('validSignedTransaction v0 (version flag) verifies and returns', async () => {
+        const wallet = new SolWallet();
+        const v0signed = await wallet.signTransaction({
+            privateKey: privateKeyBase58,
+            data: {
+                type: 'transfer',
+                payer: COV_ADDR,
+                blockHash: COV_BH,
+                from: COV_ADDR,
+                to: COV_TO,
+                amount: 1000,
+                version: 0,
+            },
+        });
+        const ok = await wallet.validSignedTransaction({
+            tx: v0signed,
+            data: { version: true },
+        } as any);
+        expect(typeof ok).toBe('string');
+    });
+
+    test('validSignedTransaction rejects a tampered legacy signature', async () => {
+        const wallet = new SolWallet();
+        const legacySigned = await wallet.signTransaction({
+            privateKey: privateKeyBase58,
+            data: {
+                type: 'transfer',
+                payer: COV_ADDR,
+                blockHash: COV_BH,
+                from: COV_ADDR,
+                to: COV_TO,
+                amount: 1000,
+            },
+        });
+        const bytes = base.fromBase58(legacySigned);
+        bytes[1] ^= 0xff; // corrupt the first signature byte (offset 1, after the 1-byte sig count)
+        const tampered = base.toBase58(bytes);
+        await expect(
+            wallet.validSignedTransaction({ tx: tampered })
+        ).rejects.toBeDefined();
+    });
+
+    test('validSignedTransaction rejects a tampered v0 signature', async () => {
+        const wallet = new SolWallet();
+        const v0signed = await wallet.signTransaction({
+            privateKey: privateKeyBase58,
+            data: {
+                type: 'transfer',
+                payer: COV_ADDR,
+                blockHash: COV_BH,
+                from: COV_ADDR,
+                to: COV_TO,
+                amount: 1000,
+                version: 0,
+            },
+        });
+        const bytes = base.fromBase58(v0signed);
+        bytes[1] ^= 0xff;
+        const tampered = base.toBase58(bytes);
+        await expect(
+            wallet.validSignedTransaction({
+                tx: tampered,
+                data: { version: true },
+            } as any)
+        ).rejects.toBeDefined();
+    });
 });

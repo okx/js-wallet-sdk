@@ -1,17 +1,30 @@
 import { signUtil, bip32 } from '@okxweb3/crypto-lib';
 import {
+    AddressKeyMismatchError,
     BigNumberish,
     CalculateContractAddressFromHash,
     ContractCall,
+    CreateContractCall,
+    CreateMultiContractCall,
     ec,
     hash,
+    InvalidAccountClassHashError,
+    InvalidUpgradeAccountError,
     modPrivateKey,
+    resourceBoundsFromRPC,
     StarknetWallet,
+    transaction,
     TypedData,
     typedData,
     verifyMessage,
 } from '../src';
-import { ETH, STRK } from '../src/constants';
+import {
+    accountClassHash,
+    Cairo1AccountClassHash,
+    ETH,
+    ProxyAccountClassHash,
+    STRK,
+} from '../src/constants';
 import { encodeShortString } from '../src/lib/utils/shortString';
 import { StarknetSignData } from '../src';
 import { InvalidPrivateKeyError } from '@okxweb3/coin-base';
@@ -292,6 +305,52 @@ describe('account', () => {
             }
         }
         expect(j).toEqual(ps.length + 1);
+    });
+
+    test('validPrivateKey rejects keys that reduce to zero mod N', async () => {
+        const n = BigInt(ec.starkCurve.CURVE.n.toString());
+        const hex = (v: bigint) => '0x' + v.toString(16).padStart(64, '0');
+
+        // N and 2N reduce to 0, which is not a valid scalar
+        expect(
+            (await wallet.validPrivateKey({ privateKey: hex(n) })).isValid
+        ).toEqual(false);
+        expect(
+            (await wallet.validPrivateKey({ privateKey: hex(n * BigInt(2)) }))
+                .isValid
+        ).toEqual(false);
+        expect(
+            (
+                await wallet.validPrivateKey({
+                    privateKey: '0x' + '00'.repeat(32),
+                })
+            ).isValid
+        ).toEqual(false);
+        // N - 1 and N + 1 both reduce to usable scalars
+        expect(
+            (await wallet.validPrivateKey({ privateKey: hex(n - BigInt(1)) }))
+                .isValid
+        ).toEqual(true);
+        expect(
+            (await wallet.validPrivateKey({ privateKey: hex(n + BigInt(1)) }))
+                .isValid
+        ).toEqual(true);
+    });
+
+    test('getNewAddress rejects a key that reduces to zero mod N', async () => {
+        const n = BigInt(ec.starkCurve.CURVE.n.toString());
+        await expect(
+            wallet.getNewAddress({
+                privateKey: '0x' + n.toString(16).padStart(64, '0'),
+            })
+        ).rejects.toBeDefined();
+    });
+
+    test('keys above N keep working, reduced consistently by modPrivateKey', () => {
+        // the on-chain scalar is key mod N, so an above-N key is not rejected; it must
+        // reduce into range and stay stable across address derivation and signing
+        const n = BigInt(ec.starkCurve.CURVE.n.toString());
+        expect(BigInt(modPrivateKey('0x' + 'ff'.repeat(32))) < n).toEqual(true);
     });
 
     test('getNewAddress', async () => {
@@ -946,7 +1005,21 @@ describe('tx', () => {
 
         data.resourceBounds = multiplyResourceBounds(resourceBounds);
 
-        const tx = await wallet.signTransaction({ privateKey, data });
+        // from is not the address A of this key: the wallet refuses to sign...
+        await expect(
+            wallet.signTransaction({ privateKey, data })
+        ).rejects.toEqual(AddressKeyMismatchError);
+        // ...while the Cairo0 builder still reproduces the historical vector.
+        const tx = await CreateContractCall(
+            data.contractCallData!.contractAddress,
+            data.contractCallData!.from,
+            data.contractCallData!.functionName,
+            data.contractCallData!.callData,
+            data.nonce,
+            resourceBoundsFromRPC(data.resourceBounds!),
+            data.chainId!,
+            modPrivateKey(privateKey)
+        );
         expect(tx.txId).toEqual(
             '0x48728b2c0a387181e9d2af4b830e37fb2f7730636e000ffa349a5f1b3d1191d'
         );
@@ -1011,7 +1084,19 @@ describe('tx', () => {
 
         data.resourceBounds = multiplyResourceBounds(resourceBounds);
 
-        const tx = await wallet.signTransaction({ privateKey, data });
+        // from is not the address A of this key: the wallet refuses to sign...
+        await expect(
+            wallet.signTransaction({ privateKey, data })
+        ).rejects.toEqual(AddressKeyMismatchError);
+        // ...while the Cairo0 builder still reproduces the historical vector.
+        const tx = await CreateMultiContractCall(
+            data.multiContractCallData!.from,
+            data.multiContractCallData!.calls,
+            data.nonce,
+            resourceBoundsFromRPC(data.resourceBounds!),
+            data.chainId!,
+            modPrivateKey(privateKey)
+        );
         expect(tx.txId).toEqual(
             '0x7ad46158ba902fb24061d84bbf25eb5adee505f96a8a95e0b577ae912e5d9df'
         );
@@ -1255,6 +1340,382 @@ describe('tx', () => {
                 },
             })
         ).rejects.toMatch(/valid address error/);
+    });
+});
+
+describe('accountClassHash', () => {
+    const privateKey =
+        '0x0248555dbad1b89eb17dca845a0fedc2ac02d2102737e3724241349fc6e4d3a1';
+    // Legacy proxy address A of privateKey.
+    const addressA =
+        '0x053002233beeab93e45fa620ab40e82b26a0700f514915b3a15e091a4004c392';
+    const resourceBounds = {
+        l1_data_gas_consumed: '0x140',
+        l1_data_gas_price: '0x7ca',
+        l1_gas_consumed: '0x0',
+        l1_gas_price: '0x165c16445de6',
+        l2_gas_consumed: '0xf2580',
+        l2_gas_price: '0x24a25818',
+    };
+    const transferData = {
+        contractAddress: ETH,
+        from: addressA,
+        to: '0x0783cfec76289cb25e5735086c0447421c0dd47e2f8e68941851bc254256354b',
+        amount: '10000000000000',
+    };
+    const mintCalls = [
+        {
+            contractAddress: STRK.toLowerCase(),
+            entrypoint: 'approve',
+            calldata: [
+                '0x67e7555f9ff00f5c4e9b353ad1f400e2274964ea0942483fae97363fd5d7958',
+                '0xde0b6b3a7640000',
+                '0x0',
+            ],
+        },
+        {
+            contractAddress:
+                '0x067e7555f9ff00f5c4e9b353ad1f400e2274964ea0942483fae97363fd5d7958',
+            entrypoint: 'mint',
+            calldata: ['0x1'],
+        },
+    ];
+    const transfer = (extra: object): any => ({
+        type: 'transfer',
+        transferData,
+        nonce: '0xaa',
+        chainId: StarknetChainId.SN_MAIN,
+        resourceBounds,
+        ...extra,
+    });
+    const mint = (extra: object): any => ({
+        type: 'multi_contract_call',
+        multiContractCallData: { from: addressA, calls: mintCalls },
+        nonce: '0xab',
+        chainId: StarknetChainId.SN_MAIN,
+        resourceBounds,
+        ...extra,
+    });
+    const upgrade = (extra: object): any => ({
+        type: 'upgrade_account',
+        upgradeAccountData: { from: addressA },
+        nonce: '0xad',
+        chainId: StarknetChainId.SN_MAIN,
+        resourceBounds,
+        ...extra,
+    });
+    const sign = (data: any) => wallet.signTransaction({ privateKey, data });
+    const verifySig = (tx: any) => {
+        const sig = JSON.parse(tx.signature).signature;
+        const pub = ec.starkCurve.getPublicKey(modPrivateKey(privateKey));
+        return verifyMessage(
+            new Signature(BigInt(sig[0]), BigInt(sig[1])),
+            tx.txId.slice(2),
+            pub
+        );
+    };
+    // Same class hash, different spelling: 0X prefix, uppercase digits, extra leading zeros.
+    const respell = (h: string) => '0X000' + h.slice(2).toUpperCase();
+
+    // Cairo0 transfer at these bounds; equals the legacy (property-absent) result.
+    const A0_TRANSFER_TX_ID =
+        '0x7c8f7e5fd975a3400443881963d08e9870db7640d1eb610103977fbf15b0ae3';
+    const A1_TRANSFER = {
+        txId: "0x1017118720eefa02b30ec9350fcb01a22dc23c6093b906fd93c5e35dbc700b7",
+        signature:
+            "{\"type\":\"INVOKE_FUNCTION\",\"sender_address\":\"0x053002233beeab93e45fa620ab40e82b26a0700f514915b3a15e091a4004c392\",\"calldata\":[\"0x1\",\"0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7\",\"0x83afd3f4caedc6eebf44246fe54e38c95e3179a5ec9ea81740eca5b482d12e\",\"0x3\",\"0x783cfec76289cb25e5735086c0447421c0dd47e2f8e68941851bc254256354b\",\"0x9184e72a000\",\"0x0\"],\"signature\":[\"0x7dd4f463691d41a5095a1a547d605a94d6fea740cb106c5a3ca48f188826da3\",\"0x5d750e29c5649d48a5b2bd361aafbdba3cdbdc21ee3360a956c843a1fcc19c0\"],\"nonce\":\"0xaa\",\"resource_bounds\":{\"L1_GAS\":{\"max_amount\":\"0x0\",\"max_price_per_unit\":\"0x165c16445de6\"},\"L1_DATA_GAS\":{\"max_amount\":\"0x140\",\"max_price_per_unit\":\"0x7ca\"},\"L2_GAS\":{\"max_amount\":\"0xf2580\",\"max_price_per_unit\":\"0x24a25818\"}},\"tip\":\"0x0\",\"paymaster_data\":[],\"nonce_data_availability_mode\":0,\"fee_data_availability_mode\":0,\"account_deployment_data\":[],\"version\":\"0x3\"}",
+    };
+    const A1_MINT = {
+        txId: "0x41bbaacb56b5a1fe622adadbf741ac620ed34942a3a641aa4291e37be6aa4fc",
+        signature:
+            "{\"type\":\"INVOKE_FUNCTION\",\"sender_address\":\"0x053002233beeab93e45fa620ab40e82b26a0700f514915b3a15e091a4004c392\",\"calldata\":[\"0x2\",\"0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d\",\"0x219209e083275171774dab1df80982e9df2096516f06319c5c6d71ae0a8480c\",\"0x3\",\"0x67e7555f9ff00f5c4e9b353ad1f400e2274964ea0942483fae97363fd5d7958\",\"0xde0b6b3a7640000\",\"0x0\",\"0x67e7555f9ff00f5c4e9b353ad1f400e2274964ea0942483fae97363fd5d7958\",\"0x2f0b3c5710379609eb5495f1ecd348cb28167711b73609fe565a72734550354\",\"0x1\",\"0x1\"],\"signature\":[\"0x3a477e5e0dcd7c9eaf8d981738a8a0d8645905e0ee9ff2e2debbf95d046de64\",\"0x57cdcfd655a654b5b97ce941ebbaf36a46b4141be67c1627971cf5474901f0d\"],\"nonce\":\"0xab\",\"resource_bounds\":{\"L1_GAS\":{\"max_amount\":\"0x0\",\"max_price_per_unit\":\"0x165c16445de6\"},\"L1_DATA_GAS\":{\"max_amount\":\"0x140\",\"max_price_per_unit\":\"0x7ca\"},\"L2_GAS\":{\"max_amount\":\"0xf2580\",\"max_price_per_unit\":\"0x24a25818\"}},\"tip\":\"0x0\",\"paymaster_data\":[],\"nonce_data_availability_mode\":0,\"fee_data_availability_mode\":0,\"account_deployment_data\":[],\"version\":\"0x3\"}",
+    };
+    const UPGRADE = {
+        txId: "0x29bc142769c45418413f6d380a58d019d254eece1040812f40cd150c2290748",
+        signature:
+            "{\"type\":\"INVOKE_FUNCTION\",\"sender_address\":\"0x053002233beeab93e45fa620ab40e82b26a0700f514915b3a15e091a4004c392\",\"calldata\":[\"0x1\",\"0x53002233beeab93e45fa620ab40e82b26a0700f514915b3a15e091a4004c392\",\"0xf2f7c15cbe06c8d94597cd91fd7f3369eae842359235712def5584f8d270cd\",\"0x0\",\"0x3\",\"0x3\",\"0x1c0bb51e2ce73dc007601a1e7725453627254016c28f118251a71bbb0507fcb\",\"0x1\",\"0x0\"],\"signature\":[\"0x227939b0111e82b4f69c0ec407f1a82701ee172ebe59cb5bdf4bb056d1d6281\",\"0x49e274b78f339c16be8b877a224259f51d4cdfde98926fd58053e0222cba582\"],\"nonce\":\"0xad\",\"resource_bounds\":{\"L1_GAS\":{\"max_amount\":\"0x0\",\"max_price_per_unit\":\"0x165c16445de6\"},\"L1_DATA_GAS\":{\"max_amount\":\"0x140\",\"max_price_per_unit\":\"0x7ca\"},\"L2_GAS\":{\"max_amount\":\"0xf2580\",\"max_price_per_unit\":\"0x24a25818\"}},\"tip\":\"0x0\",\"paymaster_data\":[],\"nonce_data_availability_mode\":0,\"fee_data_availability_mode\":0,\"account_deployment_data\":[],\"version\":\"0x3\"}",
+    };
+
+    test('address A is unchanged by the upgrade support', async () => {
+        const res = await wallet.getNewAddress({ privateKey });
+        expect(res.address).toEqual(addressA);
+    });
+
+    test('A0 transfer: both Cairo0 classes and an absent property give the legacy vector', async () => {
+        const legacy = await sign(transfer({}));
+        const proxy = await sign(transfer({ accountClassHash: ProxyAccountClassHash }));
+        const impl = await sign(transfer({ accountClassHash: accountClassHash }));
+        expect(legacy.txId).toEqual(A0_TRANSFER_TX_ID);
+        expect(proxy).toEqual(legacy);
+        expect(impl).toEqual(legacy);
+        expect(JSON.parse(proxy.signature).calldata).toEqual([
+            '0x1',
+            '0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7',
+            '0x83afd3f4caedc6eebf44246fe54e38c95e3179a5ec9ea81740eca5b482d12e',
+            '0x0',
+            '0x3',
+            '0x3',
+            '0x783cfec76289cb25e5735086c0447421c0dd47e2f8e68941851bc254256354b',
+            '0x9184e72a000',
+            '0x0',
+        ]);
+    });
+
+    test('A0 mint uses Cairo0 calldata', async () => {
+        const tx = await sign(mint({ accountClassHash: ProxyAccountClassHash }));
+        // Cairo0: call_array_len, then (to, selector, data_offset, data_len) per call
+        expect(JSON.parse(tx.signature).calldata.slice(0, 5)).toEqual([
+            '0x2',
+            toHex(STRK),
+            hash.getSelectorFromName('approve'),
+            '0x0',
+            '0x3',
+        ]);
+        expect(await sign(mint({}))).toEqual(tx);
+        expect(await sign(mint({ accountClassHash: accountClassHash }))).toEqual(tx);
+        expect(tx.txId).not.toEqual(A1_MINT.txId);
+    });
+
+    test('A1 transfer uses Cairo1 calldata', async () => {
+        const tx = await sign(transfer({ accountClassHash: Cairo1AccountClassHash }));
+        expect(tx).toEqual(A1_TRANSFER);
+        expect(verifySig(tx)).toBe(true);
+    });
+
+    test('A1 contract_call uses Cairo1 calldata', async () => {
+        const tx = await sign({
+            type: 'contract_call',
+            accountClassHash: Cairo1AccountClassHash,
+            contractCallData: {
+                from: addressA,
+                contractAddress:
+                    '0x067e7555f9ff00f5c4e9b353ad1f400e2274964ea0942483fae97363fd5d7958',
+                functionName: 'claim',
+                callData: ['0x1', '0x2'],
+            },
+            nonce: '0xac',
+            chainId: StarknetChainId.SN_MAIN,
+            resourceBounds,
+        });
+        expect(tx.txId).toEqual("0x1a9c822934a059904ce3d8bb6426229898fac944fe851c43b78b40e6e00e2a7");
+        expect(tx.signature).toEqual(
+            "{\"type\":\"INVOKE_FUNCTION\",\"sender_address\":\"0x053002233beeab93e45fa620ab40e82b26a0700f514915b3a15e091a4004c392\",\"calldata\":[\"0x1\",\"0x67e7555f9ff00f5c4e9b353ad1f400e2274964ea0942483fae97363fd5d7958\",\"0xb758361d5e84380ef1e632f89d8e76a8677dbc3f4b93a4f9d75d2a6048f312\",\"0x2\",\"0x1\",\"0x2\"],\"signature\":[\"0x4ad3321a77e29c5e6470beec8f113ea18f42979a91e36779b9109e9fcfbda57\",\"0x7080c808a41cf18266b295f2bbf447bf3252586218fe799be43347befc637c2\"],\"nonce\":\"0xac\",\"resource_bounds\":{\"L1_GAS\":{\"max_amount\":\"0x0\",\"max_price_per_unit\":\"0x165c16445de6\"},\"L1_DATA_GAS\":{\"max_amount\":\"0x140\",\"max_price_per_unit\":\"0x7ca\"},\"L2_GAS\":{\"max_amount\":\"0xf2580\",\"max_price_per_unit\":\"0x24a25818\"}},\"tip\":\"0x0\",\"paymaster_data\":[],\"nonce_data_availability_mode\":0,\"fee_data_availability_mode\":0,\"account_deployment_data\":[],\"version\":\"0x3\"}"
+        );
+    });
+
+    test('A1 mint (multi_contract_call) uses Cairo1 calldata', async () => {
+        const tx = await sign(mint({ accountClassHash: Cairo1AccountClassHash }));
+        expect(tx).toEqual(A1_MINT);
+        expect(verifySig(tx)).toBe(true);
+    });
+
+    test('class hash matches by value regardless of 0x case, digit case and leading zeros', async () => {
+        expect(
+            await sign(transfer({ accountClassHash: respell(Cairo1AccountClassHash) }))
+        ).toEqual(A1_TRANSFER);
+        // The spec spellings: OKXAccountClassHashCairo0 / Cairo1 with a leading zero.
+        expect(
+            await sign(
+                transfer({
+                    accountClassHash:
+                        '0x01c0bb51e2ce73dc007601a1e7725453627254016c28f118251a71bbb0507fcb',
+                })
+            )
+        ).toEqual(A1_TRANSFER);
+        expect(
+            (
+                await sign(
+                    transfer({
+                        accountClassHash:
+                            '0x0309c042d3729173c7f2f91a34f04d8c509c1b292d334679ef1aabf8da0899cc',
+                    })
+                )
+            ).txId
+        ).toEqual(A0_TRANSFER_TX_ID);
+        expect(
+            (await sign(transfer({ accountClassHash: respell(ProxyAccountClassHash) }))).txId
+        ).toEqual(A0_TRANSFER_TX_ID);
+    });
+
+    test('invoke rejects unknown, malformed, zero and non-string class hashes', async () => {
+        const invalid: any[] = [
+            // present but empty
+            undefined,
+            null,
+            '',
+            ' ',
+            // malformed
+            '0x',
+            '1c0bb51e2ce73dc007601a1e7725453627254016c28f118251a71bbb0507fcb',
+            '0xZZ',
+            ' ' + Cairo1AccountClassHash,
+            Cairo1AccountClassHash + ' ',
+            '0x' + '0'.repeat(65) + '1',
+            // zero and unknown classes (Argent proxy Cairo0, arbitrary)
+            '0x0',
+            '0x' + '0'.repeat(64),
+            '0x25ec026985a3bf9d0cc1fe17326b245dfdc3ff89b8fde106542a3ea56c5a918',
+            '0x1',
+            // non-strings, including the former accountVersion values
+            0,
+            1,
+            BigInt(Cairo1AccountClassHash),
+            true,
+            {},
+            [Cairo1AccountClassHash],
+        ];
+        for (const accountClassHash of invalid) {
+            await expect(sign(transfer({ accountClassHash }))).rejects.toEqual(
+                InvalidAccountClassHashError
+            );
+            await expect(sign(mint({ accountClassHash }))).rejects.toEqual(
+                InvalidAccountClassHashError
+            );
+        }
+    });
+
+    test('the removed accountVersion field no longer selects Cairo1', async () => {
+        const tx = await sign(transfer({ accountVersion: '1' }));
+        expect(tx.txId).toEqual(A0_TRANSFER_TX_ID);
+    });
+
+    test('invoke rejects a from address that is not address A of the key', async () => {
+        const other =
+            '0x00b909cefa36ab6bc26f5887a867e46ef162238f0a171b1c2974b665afd4237f';
+        const requests: any[] = [
+            transfer({
+                accountClassHash: Cairo1AccountClassHash,
+                transferData: { ...transferData, from: other },
+            }),
+            {
+                type: 'contract_call',
+                accountClassHash: ProxyAccountClassHash,
+                contractCallData: { from: other, contractAddress: ETH, functionName: 'claim', callData: [] },
+                nonce: '0x1',
+            },
+            mint({
+                accountClassHash: Cairo1AccountClassHash,
+                multiContractCallData: { from: other, calls: mintCalls },
+            }),
+            transfer({ transferData: { ...transferData, from: 'not-hex' } }),
+        ];
+        for (const data of requests) {
+            await expect(sign(data)).rejects.toEqual(AddressKeyMismatchError);
+        }
+    });
+
+    test('invoke compares from numerically, ignoring padding and case', async () => {
+        const unpadded = '0x' + addressA.slice(2).replace(/^0+/, '').toUpperCase();
+        const tx = await sign(
+            transfer({
+                accountClassHash: ProxyAccountClassHash,
+                transferData: { ...transferData, from: unpadded },
+            })
+        );
+        expect(tx.txId).toEqual(A0_TRANSFER_TX_ID);
+    });
+
+    test('A0 upgrade builds the fixed self-call with Cairo0 outer calldata', async () => {
+        const tx = await sign(upgrade({ accountClassHash: ProxyAccountClassHash }));
+        expect(tx).toEqual(UPGRADE);
+        const signed = JSON.parse(tx.signature);
+        expect(signed.sender_address).toEqual(addressA);
+        expect(signed.calldata).toEqual([
+            '0x1',
+            toHex(addressA),
+            hash.getSelectorFromName('upgrade'),
+            '0x0',
+            '0x3',
+            '0x3',
+            Cairo1AccountClassHash,
+            '0x1',
+            '0x0',
+        ]);
+        expect(verifySig(tx)).toBe(true);
+    });
+
+    test('proxy address A accepts OKXAccountClassHashCairo0 as a Cairo0 execution profile', async () => {
+        expect(await sign(upgrade({ accountClassHash: accountClassHash }))).toEqual(UPGRADE);
+        expect(
+            await sign(upgrade({ accountClassHash: respell(accountClassHash) }))
+        ).toEqual(UPGRADE);
+    });
+
+    test('upgrade rejects an already upgraded (Cairo1) account', async () => {
+        for (const h of [Cairo1AccountClassHash, respell(Cairo1AccountClassHash)]) {
+            await expect(sign(upgrade({ accountClassHash: h }))).rejects.toEqual(
+                InvalidUpgradeAccountError
+            );
+        }
+    });
+
+    test('upgrade requires accountClassHash and rejects invalid values', async () => {
+        await expect(sign(upgrade({}))).rejects.toEqual(InvalidUpgradeAccountError);
+        for (const accountClassHash of [undefined, null, '', '0x0', '0x1234', 0]) {
+            await expect(sign(upgrade({ accountClassHash }))).rejects.toEqual(
+                InvalidAccountClassHashError
+            );
+        }
+    });
+
+    test('upgrade rejects caller-supplied target or calldata', async () => {
+        const overrides = [
+            { classHash: '0x1234' },
+            { entrypoint: 'upgrade' },
+            { calldata: ['0x1234', '0x1', '0x0'] },
+        ];
+        for (const override of overrides) {
+            await expect(
+                sign(
+                    upgrade({
+                        accountClassHash: ProxyAccountClassHash,
+                        upgradeAccountData: { from: addressA, ...override },
+                    })
+                )
+            ).rejects.toEqual(InvalidUpgradeAccountError);
+        }
+    });
+
+    test('upgrade rejects a from address that is not address A of the key', async () => {
+        await expect(
+            sign(
+                upgrade({
+                    accountClassHash: accountClassHash,
+                    upgradeAccountData: {
+                        from: '0x00b909cefa36ab6bc26f5887a867e46ef162238f0a171b1c2974b665afd4237f',
+                    },
+                })
+            )
+        ).rejects.toEqual(AddressKeyMismatchError);
+        await expect(
+            sign({ type: 'upgrade_account', accountClassHash: ProxyAccountClassHash, nonce: '0x1' })
+        ).rejects.toEqual('sign tx error');
+    });
+
+    test('deploy_account ignores accountClassHash and keeps the golden vector', async () => {
+        const data: any = {
+            type: 'deploy_account',
+            nonce: '0x0',
+            chainId: StarknetChainId.SN_MAIN,
+            resourceBounds,
+        };
+        const base = await sign(data);
+        expect(await sign({ ...data, accountClassHash: Cairo1AccountClassHash })).toEqual(base);
+        expect(await sign({ ...data, accountClassHash: null })).toEqual(base);
+        expect(JSON.parse(base.signature).class_hash).toEqual(ProxyAccountClassHash);
+    });
+
+    test('getExecuteCalldata fails closed on unknown cairo versions', () => {
+        const calls = [{ contractAddress: ETH, entrypoint: 'transfer', calldata: ['0x1'] }];
+        expect(transaction.getExecuteCalldata(calls)).toEqual(
+            transaction.getExecuteCalldata(calls, '0')
+        );
+        expect(() => transaction.getExecuteCalldata(calls, '2' as any)).toThrow(
+            'unsupported cairo version'
+        );
+        expect(() => transaction.getExecuteCalldata(calls, null as any)).toThrow(
+            'unsupported cairo version'
+        );
     });
 });
 

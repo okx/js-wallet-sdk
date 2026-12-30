@@ -1,226 +1,66 @@
 # @okxweb3/coin-cardano
-Cardano SDK is used to interact with the Cardano blockchain, it contains various functions can be used to web3 wallet.
-The SDK only runs in the browser environment.
 
-## Installation
+Cardano Shelley account utilities, UTXO construction and CIP-8 signing.
 
-### Npm
+## Position and public entry
 
-To obtain the latest version, simply require the project using npm :
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
 
-```shell
-npm install @okxweb3/coin-cardano
-```
+Current source manifest: `@okxweb3/coin-cardano` `2.4.15`; JavaScript entry `./dist/index.js` and declarations `./dist/index.d.ts`. Direct workspace dependencies: `@okxweb3/coin-base`. `@okxweb3/crypto-lib`, where declared, is an external dependency, not a local source package.
 
-## Usage
+The public entry exposes `AdaWallet` through its exports. Start at [wallet implementation](src/AdaWallet.ts) for the selected method, then follow its types and helper imports. Other public low-level exports have separate contracts; a protocol feature or dependency does not automatically become a wallet capability.
 
-### Set wasm path
+## API and conventions
 
-```typescript
-import { Loader } from "@okxweb3/coin-cardano";
+| Topic | Current contract |
+| --- | --- |
+| Keys / addresses | The account implementation consumes hex key material and derives payment plus stake keys. Its length validator accepts 32/64/96/128 bytes, but pubKeyFromPrivateKey reads payment bytes 0..32 and stake bytes 64..96: acceptance alone does not guarantee a useful paired key. Prefer material from getDerivedPrivateKey. Addresses are mainnet addr Bech32 in this implementation. |
+| Derivation | `m/1852'/1815'/{index}'/0/0`; use `getDerivedPath({ index })`, then `getDerivedPrivateKey({ mnemonic, hdPath })` in an appropriate secret-handling context |
+| Units / context | Transfer amounts and fees use lovelace integer strings (10^6 lovelace/ADA); native-token quantities are separate integer units. TTL is a slot, not a Unix timestamp. |
+| Result | Transfer returns a base64 signed transaction; rawTx returns CBOR witness-set hex. CIP-8 returns an object with signature and key. These are not interchangeable. |
 
-Loader.setCardanoUrl("http://localhost:63344/ada-test/node_modules/@okxweb3/coin-cardano/dist/cardano_multiplatform_lib_bg.wasm");
-Loader.setMessageUrl("http://localhost:63344/ada-test/node_modules/@okxweb3/coin-cardano/dist/cardano_message_signing_bg.wasm");
-```
+### Capabilities and caller inputs
 
-### Private key derivation
+| Task | Entry / context |
+| --- | --- |
+| Account / derivation | getDerivedPrivateKey uses cardano-sdk crypto ready() and returns concatenated payment/stake raw-key hex |
+| Transfer / MultiAsset | signTransaction takes TxData directly in param.data: address, changeAddress, inputs, amount, ttl and optional multiAsset; no extra data wrapper |
+| Existing CBOR | type rawTx + tx signs a pre-built transaction |
+| Fee / min output | AdaWallet.minAda(address, multiAsset), AdaWallet.minFee({ data }); minFee returns MinFeeData, not a single scalar |
+| UTXO / balance | getFilteredUtxos, getBalance, getNetworkId, getTxFee wrappers |
+| CIP-8 | signMessage takes data.address and hex data.message; result contains COSE signature and key |
 
-```typescript
-import { AdaWallet } from "@okxweb3/coin-cardano";
+### Constraints
 
-let wallet = new AdaWallet();
-let mnemonic = "bean mountain minute enemy state always weekend accuse flag wait island tortoise";
-let param = {
-    mnemonic: mnemonic,
-    hdPath: "m/1852'/1815'/0'/0/0"
-};
-let privateKey = await wallet.getDerivedPrivateKey(param);
-```
+The current public entry has no Loader export: do not use the historical setCardanoUrl/setMessageUrl snippets. account.ts uses @cardano-sdk/core and @cardano-sdk/crypto; no browser-only guarantee is made. validAddress only checks addr HRP and nonempty bytes, not all address semantics or testnet. Signing still requires the appropriate key layout and caller-provided UTXO context.
 
-### Generate address
+Wallet methods use shared parameter envelopes but chain-specific `data`. Read the method before invoking message, MPC or hardware paths: inherited `BaseWallet` placeholders can reject `NotImplementedError`. Validation objects contain `isValid` and are not bare booleans; inspect the exact method result. Rejections may be string constants or errors. Broadcast and chain acceptance must be confirmed separately from producing signing material.
 
-```typescript
-import { AdaWallet } from "@okxweb3/coin-cardano";
+## Minimal use
 
-let wallet = new AdaWallet();
-let params: NewAddressParams = {
-    privateKey: "30db52f355dc57e92944cbc93e2d30c9352a096fa2bbe92f1db377d3fdc2714aa3d22e03781d5a8ffef084aa608b486454b34c68e6e402d4ad15462ee1df5b8860e14a0177329777e9eb572aa8c64c6e760a1239fd85d69ad317d57b02c3714aeb6e22ea54b3364c8aaa0dd8ee5f9cea06fa6ce22c3827b740827dd3d01fe8f3",
-};
-let address = await wallet.getNewAddress(params);
-```
+This Node.js consuming-project example checks a caller-supplied address only. Set `WALLET_ADDRESS` to an address in this package's supported format/network. The intended manifest package/version must already be resolvable; installation availability and browser compatibility are not verified here. It does not create keys, sign or broadcast.
 
-### Verify address
+```javascript
+const { AdaWallet } = require('@okxweb3/coin-cardano');
 
-```typescript
-import { AdaWallet } from "@okxweb3/coin-cardano";
-
-let wallet = new AdaWallet();
-let p: ValidAddressParams = {
-    address: "addr1q95y9uu3ekfwmlu3mthnjeuptu95th8m0qzqw2kexej6xgpttfhlqgwy5vavd7ggzneerhd80456j736e085zcys9y9q5frsx7"
-};
-let valid = await wallet.validAddress(p);
-```
-
-### Transfer ADA/MultiAsset
-
-```typescript
-import { AdaWallet } from "@okxweb3/coin-cardano";
-
-let wallet = new AdaWallet();
-const param: AdaParam =  {
-    data: {
-        type: "transfer",
-        inputs: [
-            {
-                txId: "44570e25067f84428165faecdeff5833654988a3bb86e62ebcadccf992f7cec3",
-                index: 1,
-                address: "addr1q95y9uu3ekfwmlu3mthnjeuptu95th8m0qzqw2kexej6xgpttfhlqgwy5vavd7ggzneerhd80456j736e085zcys9y9q5frsx7",
-                amount: "2861874",
-                multiAsset: [
-                    {
-                        policyId: "29d222ce763455e3d7a09a665ce554f00ac89d2e99a1a83d267170c6",
-                        assets: [
-                            {
-                                assetName: "4d494e",
-                                amount: "1651110"
-                            }
-                        ]
-                    }
-                ],
-                privateKey: "30db52f355dc57e92944cbc93e2d30c9352a096fa2bbe92f1db377d3fdc2714aa3d22e03781d5a8ffef084aa608b486454b34c68e6e402d4ad15462ee1df5b8860e14a0177329777e9eb572aa8c64c6e760a1239fd85d69ad317d57b02c3714aeb6e22ea54b3364c8aaa0dd8ee5f9cea06fa6ce22c3827b740827dd3d01fe8f3"
-            }
-        ],
-        address: "addr1q8tx7q99lgd3upff0rtjxu437z6ddvzdjj4wr7e2s3c3zx5ryzpxwtxglcpnttjnpaar9x8mkv5etwzvfyglgzs6xg9qzrwylf",
-        amount: "1150770",
-        multiAsset: [
-            {
-                policyId: "29d222ce763455e3d7a09a665ce554f00ac89d2e99a1a83d267170c6",
-                assets: [
-                    {
-                        amount: "1000000",
-                        assetName: "4d494e"
-                    }
-                ]
-            }
-        ],
-        changeAddress: "addr1q95y9uu3ekfwmlu3mthnjeuptu95th8m0qzqw2kexej6xgpttfhlqgwy5vavd7ggzneerhd80456j736e085zcys9y9q5frsx7",
-        ttl: "999999999"
-    }
+async function main() {
+  const address = process.env.WALLET_ADDRESS;
+  if (!address) throw new Error('WALLET_ADDRESS is required');
+  const wallet = new AdaWallet();
+  const result = await wallet.validAddress({ address });
+  console.log('Address valid:', result.isValid);
 }
-let signParams: SignTxParams = {
-    data: param
-};
-let tx = await wallet.signTransaction(signParams);
+main().catch(() => { console.error('Address validation failed'); process.exitCode = 1; });
 ```
 
-### Calculate min ADA
+For a signing integration, caller-supplied keys, current chain context and type-specific fields in the table above are required. The validation example is not a complete transaction workflow. Do not hardcode secrets or log private-key validation results. Use integer-safe amounts and distinguish binary bytes, encoded strings and message payloads.
 
-```typescript
-import { AdaWallet } from "@okxweb3/coin-cardano";
+## Source and validation navigation
 
-let minAda = await AdaWallet.minAda("addr1q8tx7q99lgd3upff0rtjxu437z6ddvzdjj4wr7e2s3c3zx5ryzpxwtxglcpnttjnpaar9x8mkv5etwzvfyglgzs6xg9qzrwylf", [
-    {
-        policyId: "29d222ce763455e3d7a09a665ce554f00ac89d2e99a1a83d267170c6",
-        assets: [
-            {
-                assetName: "4d494e",
-                amount: "1000000"
-            }
-        ]
-    }
-])
-```
+[Wallet and parameter types](src/AdaWallet.ts) · [Public entry](src/index.ts) · [Tests](test/cardano.test.ts) · [Chain specification](CARDANO.md) · [Knowledge pages](../../context-kg/business/chains/cardano) · [Development context](../../CLAUDE.md)
 
-### Calculate min fee
+Use the specification for protocol context, then verify the selected API in source and existing tests. Static reading of tests proves that cases exist, not that they pass. From this package directory, existing `npm run build` runs its TypeScript build and `npm test` runs Jest. Installed dependencies and built workspace dependency outputs are prerequisites. Commands and examples were statically inspected only: no installation, build, test or example execution was performed in this documentation round.
 
-```typescript
-import { AdaWallet } from "@okxweb3/coin-cardano";
+## License and unresolved context
 
-const param: AdaParam = {
-    data: {
-        type: "transfer",
-        inputs: [
-            {
-                txId: "44570e25067f84428165faecdeff5833654988a3bb86e62ebcadccf992f7cec3",
-                index: 1,
-                address: "addr1q95y9uu3ekfwmlu3mthnjeuptu95th8m0qzqw2kexej6xgpttfhlqgwy5vavd7ggzneerhd80456j736e085zcys9y9q5frsx7",
-                amount: "2861874",
-                multiAsset: [
-                    {
-                        policyId: "29d222ce763455e3d7a09a665ce554f00ac89d2e99a1a83d267170c6",
-                        assets: [
-                            {
-                                assetName: "4d494e",
-                                amount: "1651110"
-                            }
-                        ]
-                    }
-                ]
-            }
-        ],
-        address: "addr1q8tx7q99lgd3upff0rtjxu437z6ddvzdjj4wr7e2s3c3zx5ryzpxwtxglcpnttjnpaar9x8mkv5etwzvfyglgzs6xg9qzrwylf",
-        amount: "1150770",
-        multiAsset: [
-            {
-                policyId: "29d222ce763455e3d7a09a665ce554f00ac89d2e99a1a83d267170c6",
-                assets: [
-                    {
-                        amount: "1000000",
-                        assetName: "4d494e"
-                    }
-                ]
-            }
-        ],
-        changeAddress: "addr1q95y9uu3ekfwmlu3mthnjeuptu95th8m0qzqw2kexej6xgpttfhlqgwy5vavd7ggzneerhd80456j736e085zcys9y9q5frsx7",
-        ttl: "999999999"
-    }
-}
-let signParams: SignTxParams = {
-    data: param
-};
-
-let minFee = await AdaWallet.minFee(signParams);
-```
-
-### Sign rawTx
-
-```typescript
-import { AdaWallet } from "@okxweb3/coin-cardano";
-
-let wallet = new AdaWallet();
-const param: AdaParam = {
-    data: {
-        type: "rawTx",
-        tx: "84a600838258206704a5f781298f997625603a9eccdcafa529c1261eda5c94c37e3460e57312230182582079952d5f5eb4f2b8637823890cf704c4b1bc5e67c8d552f4e6b03be1e6ec3a92018258207d29ba4ee7d0255f08da2e198dcc869cac1cd071ef3e2354f84d7ff538eb12ca00018383581d7186ae9eebd8b97944a45201e4aec1330a72291af2d071644bba0159591a003e8fa058206a6418247d5a7c4e6bce53aad1be5ebc2f0322398f1fbca4979ee209c18de74a825839010cd405d8040698259e44239fd7c4da9f4b9ba69cc2c8528fc087219d03f0aaf14e0a16eb66b69241afd7060bc22645d44d70a75c951a06ed1a001de58a825839010cd405d8040698259e44239fd7c4da9f4b9ba69cc2c8528fc087219d03f0aaf14e0a16eb66b69241afd7060bc22645d44d70a75c951a06ed821a00118f32a1581c29d222ce763455e3d7a09a665ce554f00ac89d2e99a1a83d267170c6a1434d494e1a01836075021a0002e34d031a06742d2b081a06741f1b0b58206f0ccb1af32e800cba0a854b4c5263cf7b406a2f9d2f5f52f04ea39e01588017a10481d8799fd8799fd8799fd8799f581c0cd405d8040698259e44239fd7c4da9f4b9ba69cc2c8528fc087219dffd8799fd8799fd8799f581c03f0aaf14e0a16eb66b69241afd7060bc22645d44d70a75c951a06edffffffff581c0cd405d8040698259e44239fd7c4da9f4b9ba69cc2c8528fc087219d1b0000018bc7aa860fd8799fd8799f4040ffd8799f581c29d222ce763455e3d7a09a665ce554f00ac89d2e99a1a83d267170c6434d494effffffd8799fd879801a0019a50dfffff5f6" 
-    }
-}
-let signParams: SignTxParams = {
-    privateKey: "30db52f355dc57e92944cbc93e2d30c9352a096fa2bbe92f1db377d3fdc2714aa3d22e03781d5a8ffef084aa608b486454b34c68e6e402d4ad15462ee1df5b8860e14a0177329777e9eb572aa8c64c6e760a1239fd85d69ad317d57b02c3714aeb6e22ea54b3364c8aaa0dd8ee5f9cea06fa6ce22c3827b740827dd3d01fe8f3",
-    data: param
-};
-
-let signature = await wallet.signTransaction(signParams);
-```
-
-### Sign Message
-
-```typescript
-import { AdaWallet } from "@okxweb3/coin-cardano";
-
-let wallet = new AdaWallet();
-const param: AdaParam = {
-    data: {
-        address: "addr1q95y9uu3ekfwmlu3mthnjeuptu95th8m0qzqw2kexej6xgpttfhlqgwy5vavd7ggzneerhd80456j736e085zcys9y9q5frsx7", 
-        message: "1234"
-    }
-}
-let signParams: SignTxParams = {
-    privateKey: "30db52f355dc57e92944cbc93e2d30c9352a096fa2bbe92f1db377d3fdc2714aa3d22e03781d5a8ffef084aa608b486454b34c68e6e402d4ad15462ee1df5b8860e14a0177329777e9eb572aa8c64c6e760a1239fd85d69ad317d57b02c3714aeb6e22ea54b3364c8aaa0dd8ee5f9cea06fa6ce22c3827b740827dd3d01fe8f3",
-    data: param
-};
-
-let signature = await wallet.signMessage(signParams);
-```
-
-## License
-Most packages or folder are [MIT](<https://github.com/okx/js-wallet-sdk/blob/main/LICENSE>) licensed, see package or folder for the respective license.
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); retain any package-specific license files and dependency notices. Historical README license labels are not resolved by this rewrite. Other documents may retain old package names, APIs or protocol-level claims; source wins when they conflict, and non-README corrections are separate work.

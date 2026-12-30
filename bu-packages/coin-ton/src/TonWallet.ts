@@ -84,6 +84,11 @@ function checkPrivateKey(privateKeyHex: string): boolean {
 }
 
 export class TonWallet extends BaseWallet {
+    /**
+     * Generates a random Ed25519 private key for TON.
+     *
+     * @returns Hex-encoded 32-byte Ed25519 private key string (no 0x prefix)
+     */
     async getRandomPrivateKey(): Promise<any> {
         try {
             return Promise.resolve(
@@ -94,11 +99,26 @@ export class TonWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Derives the TON BIP44 HD path for the given account index.
+     *
+     * @param param - Derivation path parameters
+     * @param param.index - Account index (0-based); required
+     * @returns BIP44 path string, e.g. "m/44'/607'/0'"
+     */
     // derive path of okx
     async getDerivedPath(param: GetDerivedPathParam): Promise<any> {
         return `m/44'/607'/${param.index}'`;
     }
 
+    /**
+     * Derives an Ed25519 private key from a mnemonic phrase, using either a custom HD path or the TON official mnemonic-to-seed derivation.
+     *
+     * @param param - Derivation parameters
+     * @param param.mnemonic - Space-separated BIP39 or TON mnemonic phrase
+     * @param param.hdPath - Optional BIP44 HD path string; if omitted, uses TON official seed derivation (mnemonicToSeed)
+     * @returns Hex-encoded 32-byte Ed25519 private key string (no 0x prefix)
+     */
     async getDerivedPrivateKey(param: DerivePriKeyParams): Promise<any> {
         try {
             if (param.hdPath) {
@@ -123,6 +143,14 @@ export class TonWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Derives a TON wallet address and public key from a private key (seed).
+     *
+     * @param param - New address parameters
+     * @param param.privateKey - Hex-encoded 32-byte Ed25519 private key (seed); must be a valid hex string
+     * @param param.addressType - Optional wallet contract version (e.g. `'v4r2'`, `'v5r1'`); defaults to v4r2
+     * @returns Object `{ address: string, publicKey: string }` where `address` is the non-bounceable user-friendly TON address
+     */
     async getNewAddress(param: NewAddressParams): Promise<any> {
         try {
             if (!base.validateHexString(param.privateKey)) {
@@ -141,6 +169,13 @@ export class TonWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Validates a TON private key (seed), checking it is a 32-byte non-zero hex string.
+     *
+     * @param param - Validation parameters
+     * @param param.privateKey - Hex-encoded private key string to validate
+     * @returns Object `{ isValid: boolean, privateKey: string }` indicating whether the key is valid
+     */
     async validPrivateKey(param: ValidPrivateKeyParams): Promise<any> {
         let isValid = true;
         try {
@@ -155,6 +190,13 @@ export class TonWallet extends BaseWallet {
         return Promise.resolve(data);
     }
 
+    /**
+     * Validates and parses a TON address, returning format metadata.
+     *
+     * @param param - Validation parameters
+     * @param param.address - TON address string in raw (`0:...`) or user-friendly (base64url) format
+     * @returns Object `{ isValid: boolean, isRaw?: boolean, isUserFriendly?: boolean, isBounceable?: boolean, isTestOnly?: boolean, isUrlSafe?: boolean, address?: Address }`
+     */
     async validAddress(param: ValidAddressParams): Promise<any> {
         // const data: ValidAddressData = {
         //     isValid: validateAddress(param.address),
@@ -165,6 +207,13 @@ export class TonWallet extends BaseWallet {
         return Promise.resolve(res);
     }
 
+    /**
+     * Parses a TON address string and returns its format metadata.
+     *
+     * @param param - Parameters containing the address to parse
+     * @param param.address - TON address string in raw (`0:...`) or user-friendly (base64url) format
+     * @returns Object `{ isValid: boolean, isRaw?: boolean, isUserFriendly?: boolean, isBounceable?: boolean, isTestOnly?: boolean, isUrlSafe?: boolean, address?: Address }`
+     */
     async parseAddress(param: ValidAddressParams): Promise<any> {
         const res = parseAddress(param.address);
         return Promise.resolve(res);
@@ -175,10 +224,27 @@ export class TonWallet extends BaseWallet {
         return Promise.resolve(res);
     }
 
+    /**
+     * Validates a TON mnemonic phrase using the official TON mnemonic validation algorithm.
+     *
+     * @param param - Validation parameters
+     * @param param.mnemonicArray - Array of mnemonic words to validate
+     * @param param.password - Optional password used during TON mnemonic generation
+     * @returns `true` if the mnemonic is valid, `false` otherwise
+     */
     async validateMnemonicOfTon(param: ValidateMnemonicParams): Promise<any> {
         return validateMnemonic(param.mnemonicArray, param.password);
     }
 
+    /**
+     * Signs an arbitrary message for TON using Ed25519, delegating to the base class with SignType.ED25519.
+     *
+     * @param params - Signing parameters (SignCommonMsgParams)
+     * @param params.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars, no 0x prefix)
+     * @param params.message - Message object; either `{ walletId: string }` or `{ text: string }`
+     * @param params.signType - Optional; always overridden to SignType.ED25519 internally
+     * @returns Hex-encoded 64-byte Ed25519 signature string
+     */
     async signCommonMsg(params: SignCommonMsgParams): Promise<any> {
         return super.signCommonMsg({
             privateKey: params.privateKey,
@@ -187,6 +253,24 @@ export class TonWallet extends BaseWallet {
         });
     }
 
+    /**
+     * Signs a TON native transfer or Jetton transfer transaction, dispatching on `param.data.type`.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars, no 0x prefix)
+     * @param param.data - Transaction data; must include `type: 'transfer'` (TxData) or `type: 'jettonTransfer'` (JettonTxData)
+     * @param param.data.type - `'transfer'` for native TON or `'jettonTransfer'` for Jetton tokens
+     * @param param.data.to - Destination address (any valid TON format: raw, bounceable, or non-bounceable)
+     * @param param.data.amount - Amount in nanotons as a decimal string (1 TON = 10^9 nanotons)
+     * @param param.data.seqno - Current seqno fetched from the wallet contract (replay protection)
+     * @param param.data.toIsInit - `true` if destination contract is active; determines bounce flag
+     * @param param.data.decimal - Decimals (9 for native TON; varies per Jetton, e.g. 6 for USDT)
+     * @param param.data.expireAt - Optional Unix timestamp in seconds for `valid_until`; defaults to now + TRANSFER_TIMEOUT_SEC
+     * @param param.data.sendMode - Optional send mode flags (e.g. 1 = PAY_GAS_SEPARATELY, 2 = IGNORE_ERRORS)
+     * @param param.data.memo - Optional text comment encoded as TON 0x00000000 opcode prefix
+     * @param param.data.walletVersion - Optional wallet contract version: `'v4r2'` (default) or `'v5r1'`
+     * @returns Object `{ boc: string, address: string, stateInit?: string }` where `boc` is base64-encoded BoC
+     */
     async signTransaction(param: SignTxParams): Promise<any> {
         try {
             const data = param.data as TxData;
@@ -207,6 +291,26 @@ export class TonWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Signs a Jetton (TON fungible token) transfer transaction directly, bypassing type dispatch.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars, no 0x prefix)
+     * @param param.data - JettonTxData; `type` must be `'jettonTransfer'`
+     * @param param.data.to - Final recipient address (any valid TON format)
+     * @param param.data.fromJettonAccount - Sender's Jetton wallet contract address (not the sender's main wallet)
+     * @param param.data.amount - Jetton amount in base units as a decimal string
+     * @param param.data.decimal - Jetton token decimals (e.g. 6 for USDT, 9 for most Jettons)
+     * @param param.data.seqno - Current seqno from the sender's wallet contract
+     * @param param.data.toIsInit - `true` if recipient contract is active; affects bounce flag
+     * @param param.data.messageAttachedTons - TON attached to the Jetton message for gas, in nanotons (e.g. `'50000000'` = 0.05 TON)
+     * @param param.data.invokeNotificationFee - forward_ton_amount for transfer notification, in nanotons
+     * @param param.data.queryId - Optional u64 as decimal string; auto-generated if absent
+     * @param param.data.expireAt - Optional Unix timestamp in seconds for `valid_until`
+     * @param param.data.sendMode - Optional send mode flags
+     * @param param.data.memo - Optional text comment
+     * @returns Object `{ boc: string, address: string, stateInit?: string }` where `boc` is base64-encoded BoC
+     */
     async signJettonTransaction(param: SignTxParams): Promise<any> {
         try {
             return jettonTransfer(param.data as JettonTxData, param.privateKey);
@@ -215,6 +319,19 @@ export class TonWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Signs a batched Jetton multi-transfer, producing a single internal message containing multiple Jetton sends (gasless / relay pattern).
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars, no 0x prefix)
+     * @param param.data - JettonMultiTxData; must include `type: 'jettonTransfer'`, `messages[]`, `seqno`, and `authType`
+     * @param param.data.messages - Array of Jetton transfer descriptors, each with `to`, `fromJettonAccount`, `amount`, `decimal`, etc.
+     * @param param.data.seqno - Current seqno from the sender's wallet contract
+     * @param param.data.authType - Auth mode for V5 wallet (`'internal'` for relay/gasless, `'external'` for direct)
+     * @param param.data.walletVersion - Optional wallet contract version; `'v5r1'` required for gasless
+     * @param param.data.sendMode - Optional send mode flags applied to each internal message
+     * @returns Object `{ boc: string, address: string, stateInit?: string }` representing the internal BoC for relay wrapping
+     */
     async signJettonMultiTransaction(param: SignTxParams): Promise<any> {
         try {
             return jettonMultiTransfer(
@@ -305,6 +422,13 @@ export class TonWallet extends BaseWallet {
         return Promise.resolve(res.boc);
     }
 
+    /**
+     * Calculates the normalized hash of a TON external message BoC for transaction identification.
+     *
+     * @param param - Hash calculation parameters
+     * @param param.data - Base64-encoded BoC string of the signed external message
+     * @returns Hex-encoded SHA-256 normalized hash string of the external message
+     */
     async calcTxHash(param: CalcTxHashParams): Promise<any> {
         try {
             const normHash = calcExternalMessageNormalizedHash(
@@ -316,6 +440,22 @@ export class TonWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Signs a TON Connect authentication proof (TonProof), which is used to prove wallet ownership to a dApp.
+     * The signing path is completely separate from transaction signing: the payload is a multi-part buffer
+     * SHA-256'd twice (with salt and action string), then signed with Ed25519 via nacl.sign.detached.
+     *
+     * @param param - TonProof signing parameters (SignTonProofParams)
+     * @param param.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars, no 0x prefix)
+     * @param param.walletAddress - The wallet address being authenticated (any valid TON format)
+     * @param param.tonProofItem - Proof item string, e.g. `'ton-proof-item-v2/'`
+     * @param param.messageAction - Action string baked into the second hash layer, e.g. `'ton-connect'`
+     * @param param.messageSalt - Hex-encoded salt prepended before the second SHA-256, e.g. `'ffff'`
+     * @param param.proof.timestamp - Unix timestamp in seconds (int64LE in buffer)
+     * @param param.proof.domain - The dApp domain string, e.g. `'ton.org.com'`
+     * @param param.proof.payload - Arbitrary payload string from the dApp challenge
+     * @returns Base64-encoded 64-byte Ed25519 signature
+     */
     async signTonProof(param: SignTonProofParams): Promise<any> {
         const { timestamp, domain, payload } = param.proof;
 
@@ -370,6 +510,21 @@ export class TonWallet extends BaseWallet {
         return Promise.resolve(Buffer.from(signature).toString('base64'));
     }
 
+    /**
+     * Signs a multi-message TON transaction, sending up to 4 messages in one transaction (V4) or up to 255 (V5R1).
+     * Validates all message addresses, auto-detects milliseconds vs seconds in `valid_until`, and enforces per-version message limits.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars, no 0x prefix)
+     * @param param.data - TransactionPayload with the multi-message structure
+     * @param param.data.messages - Array of message descriptors; each has `address`, `amount` (nanotons), optional `payload` (base64 or hex cell), `stateInit`, `isBase64Payload`, and `extraFlags`
+     * @param param.data.seqno - Current seqno from the sender's wallet contract
+     * @param param.data.valid_until - Optional expiry as Unix milliseconds or seconds (auto-converted if >10^10)
+     * @param param.data.network - Optional network selector: `'1'` or `'testnet'` for testnet; anything else is mainnet
+     * @param param.data.walletVersion - Optional wallet contract version: `'v4r2'` (default, max 4 msgs) or `'v5r1'` (max 255 msgs)
+     * @param param.data.publicKey - Optional hex public key; used when privateKey is empty (simulate mode)
+     * @returns Object `{ transaction: string, seqno: number, externalMessage: string }` where `transaction` is base64-encoded BoC
+     */
     async signMultiTransaction(param: SignTxParams) {
         try {
             const txPayload = param.data as TransactionPayload;
@@ -467,6 +622,23 @@ export class TonWallet extends BaseWallet {
         return this.signMultiTransaction(param);
     }
 
+    /**
+     * Signs a multi-message TON transaction that transfers one or more NFTs, building the NFT transfer payloads automatically.
+     * For Notcoin vouchers (identified by collectionAddress matching NOTCOIN_VOUCHERS_ADDRESS), uses the burn/exchange opcode instead.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars, no 0x prefix)
+     * @param param.data - SignMultiTransactionForNFTParams
+     * @param param.data.nftAddresses - Array of NFT contract addresses to transfer
+     * @param param.data.fromNFTAddress - Sender address used as the excess (response) destination in NFT transfer payload
+     * @param param.data.toAddress - Recipient address for the NFT transfer
+     * @param param.data.comment - Optional text comment attached to the NFT transfer cell
+     * @param param.data.seqno - Current seqno from the sender's wallet contract
+     * @param param.data.expireAt - Optional Unix timestamp in seconds for `valid_until`
+     * @param param.data.workchain - Optional workchain id (0 for basechain, -1 for masterchain)
+     * @param param.data.nfts - Optional array of NFT metadata objects; each may include `collectionAddress` and `index` (for Notcoin burn)
+     * @returns Object `{ transaction: string, seqno: number, externalMessage: string }` where `transaction` is base64-encoded BoC
+     */
     // todo do test
     async signMultiTransactionForNFT(param: SignTxParams) {
         const data = param.data as SignMultiTransactionForNFTParams;
@@ -546,6 +718,13 @@ export class TonWallet extends BaseWallet {
 }
 
 export class VenomWallet extends TonWallet {
+    /**
+     * Derives a Venom network wallet address and public key from a private key (seed).
+     *
+     * @param param - New address parameters
+     * @param param.privateKey - Hex-encoded 32-byte Ed25519 private key (seed)
+     * @returns Object `{ address: string, publicKey: string }` where `address` is the raw Venom wallet address (`0:...` format)
+     */
     async getNewAddress(param: NewAddressParams): Promise<any> {
         try {
             const data: NewAddressData = {
@@ -558,6 +737,21 @@ export class VenomWallet extends TonWallet {
         }
     }
 
+    /**
+     * Signs a Venom network native transfer transaction using the Venom-specific transfer builder.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - Hex-encoded Ed25519 private key (32 bytes, 64 hex chars, no 0x prefix)
+     * @param param.data - TxData with Venom transfer fields; `globalId` is required for Venom network identification
+     * @param param.data.to - Destination address (raw format `0:...` or user-friendly)
+     * @param param.data.amount - Amount in nanotons as a decimal string
+     * @param param.data.seqno - Current seqno from the Venom wallet contract
+     * @param param.data.toIsInit - `true` if destination contract is active; affects bounce flag
+     * @param param.data.globalId - Venom network global id (e.g. `1000` for Venom mainnet)
+     * @param param.data.expireAt - Optional Unix timestamp in seconds for `valid_until`
+     * @param param.data.memo - Optional text comment
+     * @returns Object `{ id: string, body: string }` where `body` is base64-encoded BoC
+     */
     // todo do test
     async signTransaction(param: SignTxParams): Promise<any> {
         try {

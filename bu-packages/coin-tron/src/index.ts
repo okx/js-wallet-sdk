@@ -415,14 +415,35 @@ export function signMessage2(data: string, privateKey: string): string {
     return base.toHex(trBytes);
 }
 
+// Message signatures produced by signMessage/getMPCSignedMessage use r||s||v,
+// with v = recovery + 27. Transaction signatures have a separate wire format.
+function parseMessageSignature(signature: string) {
+    if (typeof signature !== 'string') {
+        return null;
+    }
+    const hex = signature.replace(/^0x/i, '');
+    if (hex.length !== 130 || !/^[0-9a-f]{130}$/i.test(hex)) {
+        return null;
+    }
+    const bytes = Buffer.from(hex, 'hex');
+    const v = bytes[64];
+    if (v !== 27 && v !== 28) {
+        return null;
+    }
+    return { compact: bytes.subarray(0, 64), recovery: v - 27 };
+}
+
 // validate signature
 export function verifySignature(
     message: string,
     signature: string,
     useTronHeader = true
 ): string | null {
+    const parsed = parseMessageSignature(signature);
+    if (parsed === null) {
+        return null;
+    }
     let msg = base.fromHex(message);
-    let signatureBytes = base.fromHex(signature);
 
     let header = Buffer.from(
         useTronHeader ? TRX_MESSAGE_HEADER : ETH_MESSAGE_HEADER
@@ -430,11 +451,9 @@ export function verifySignature(
     let messageBytes = Buffer.concat([header, msg], header.length + msg.length);
 
     const messageDigest = base.keccak256(messageBytes);
-    const recoveryParam =
-        base.stripHexPrefix(signature).substring(128, 130) == '1c' ? 1 : 0;
     const publicKey = signUtil.secp256k1.recover(
-        signatureBytes,
-        recoveryParam,
+        parsed.compact,
+        parsed.recovery,
         messageDigest,
         false
     );
@@ -450,17 +469,18 @@ export function verifySignatureV2(
     signature: string,
     useTronHeader = true
 ): string | null {
+    const parsed = parseMessageSignature(signature);
+    if (parsed === null) {
+        return null;
+    }
     const msg = Buffer.from(
         `\x19TRON Signed Message:\n${message.length.toString()}${message}`,
         'utf-8'
     );
     const messageDigest = base.keccak256(msg);
-    let signatureBytes = base.fromHex(signature);
-    const recoveryParam =
-        base.stripHexPrefix(signature).substring(128, 130) == '1c' ? 1 : 0;
     const publicKey = signUtil.secp256k1.recover(
-        signatureBytes,
-        recoveryParam,
+        parsed.compact,
+        parsed.recovery,
         messageDigest,
         false
     );
@@ -609,16 +629,26 @@ export function validSignedTransaction(tx: string, publicKey?: string) {
     const rawBytes = protocol.Transaction.raw.encode(raw).finish();
     const message = base.sha256(rawBytes);
     let signature = transaction.signature[0];
-    signature = signature.slice(0, signature.length - 1);
-    if (
-        publicKey &&
-        !signUtil.secp256k1.verifyWithNoRecovery(
-            message,
-            signature,
-            base.fromHex(publicKey)
-        )
-    ) {
+    if (publicKey && (!signature || signature.length !== 65)) {
         throw Error('signature error');
+    }
+    signature = signature.slice(0, signature.length - 1);
+    if (publicKey) {
+        const publicKeyBytes = base.fromHex(publicKey);
+        let verified = false;
+        try {
+            verified = signUtil.secp256k1.verifyWithNoRecovery(
+                message,
+                signature,
+                publicKeyBytes
+            );
+        } catch (e) {
+            // Older crypto-lib throws for invalid public keys; newer versions
+            // return false. Keep the transaction API's business error stable.
+        }
+        if (!verified) {
+            throw Error('signature error');
+        }
     }
     return transaction;
 }

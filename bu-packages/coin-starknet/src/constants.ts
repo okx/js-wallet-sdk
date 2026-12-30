@@ -8,3 +8,6 @@ export const ProxyAccountClassHash =
     '0x3530cc4759d78042f1b543bf797f5f3d647cde0388c33734cf91b7f7b9314a9';
 export const accountClassHash =
     '0x309c042d3729173c7f2f91a34f04d8c509c1b292d334679ef1aabf8da0899cc';
+// OKX Cairo1 account class: the fixed, mainnet-verified target of the A0 -> A1 upgrade.
+export const Cairo1AccountClassHash =
+    '0x1c0bb51e2ce73dc007601a1e7725453627254016c28f118251a71bbb0507fcb';

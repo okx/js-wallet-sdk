@@ -38,6 +38,19 @@ import {
 } from './lib/sdk/ethereumjs-util';
 import type { AuthorizationListItem } from './lib/sdk/ethereumjs-tx/types';
 import { bytesToHex, unpadBuffer } from './index';
+import { signPQCMessage, verifyPQCMessage } from './pqc';
+import type { SignPQCMessageParams, VerifyPQCMessageParams } from './pqc';
+
+import {
+    getDerivedPQCPath,
+    derivePQCPrivateKey,
+    validPQCPrivateKey,
+} from './pqc-wallet';
+import type {
+    PQCPathParams,
+    DerivePQCPrivateKeyParams,
+    PQCPrivateKeyValidation,
+} from './pqc-wallet';
 
 export type EthEncryptedData = eth.sigUtil.EthEncryptedData;
 
@@ -76,10 +89,48 @@ export type EthTxParams = {
 };
 
 export class EthWallet extends BaseWallet {
+    async getDerivedPQCPath(params: PQCPathParams): Promise<string> {
+        return getDerivedPQCPath(params);
+    }
+
+    async derivePQCPrivateKey(
+        params: DerivePQCPrivateKeyParams
+    ): Promise<string> {
+        return derivePQCPrivateKey(params);
+    }
+
+    async validPQCPrivateKey(
+        params: ValidPrivateKeyParams
+    ): Promise<PQCPrivateKeyValidation> {
+        return validPQCPrivateKey(params);
+    }
+
+    async signPQCMessage(params: SignPQCMessageParams): Promise<string> {
+        return signPQCMessage(params);
+    }
+
+    async verifyPQCMessage(params: VerifyPQCMessageParams): Promise<boolean> {
+        return verifyPQCMessage(params);
+    }
+
+    /**
+     * Derives the BIP44 HD path for Ethereum at the given account index.
+     *
+     * @param param - Derivation parameters
+     * @param param.index - Account index (0-based); required
+     * @returns BIP44 path string, e.g. "m/44'/60'/0'/0/0"
+     */
     async getDerivedPath(param: GetDerivedPathParam): Promise<any> {
         return `m/44'/60'/0'/0/${param.index}`;
     }
 
+    /**
+     * Derives a new Ethereum address and public key from a private key.
+     *
+     * @param param - Address generation parameters
+     * @param param.privateKey - 0x-prefixed hex-encoded secp256k1 private key (32 bytes)
+     * @returns Object with `address` (0x-prefixed checksummed Ethereum address) and `publicKey` (0x-prefixed uncompressed public key hex)
+     */
     async getNewAddress(param: NewAddressParams): Promise<any> {
         let pri = param.privateKey;
         let ok = eth.validPrivateKey(pri);
@@ -94,6 +145,13 @@ export class EthWallet extends BaseWallet {
         return Promise.reject(NewAddressError);
     }
 
+    /**
+     * Validates an Ethereum private key.
+     *
+     * @param param - Validation parameters
+     * @param param.privateKey - Hex-encoded private key string to validate
+     * @returns Object with `isValid` (boolean) and `privateKey` (the input key echoed back)
+     */
     async validPrivateKey(param: ValidPrivateKeyParams): Promise<any> {
         let isValid = eth.validPrivateKey(param.privateKey);
         const data: ValidPrivateKeyData = {
@@ -103,6 +161,13 @@ export class EthWallet extends BaseWallet {
         return Promise.resolve(data);
     }
 
+    /**
+     * Validates an Ethereum address.
+     *
+     * @param param - Validation parameters
+     * @param param.address - Ethereum address string to validate (with or without 0x prefix)
+     * @returns Object with `isValid` (boolean), `address` (checksummed form if valid), and `msg` (error description if invalid)
+     */
     async validAddress(param: ValidAddressParams): Promise<any> {
         try {
             return Promise.resolve(eth.validAddress(param.address));
@@ -114,6 +179,12 @@ export class EthWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Converts a numeric value (number, string, or BigNumber) to a 0x-prefixed hex string.
+     *
+     * @param data - Value to convert; may be a JS number, decimal/hex string, or BigNumber instance
+     * @returns 0x-prefixed hex string representation of the value
+     */
     convert2HexString(data: any): string {
         let n: BigNumber;
         if (BigNumber.isBigNumber(data)) {
@@ -125,6 +196,24 @@ export class EthWallet extends BaseWallet {
         return base.toBigIntHex(n);
     }
 
+    /**
+     * Normalizes raw transaction fields into a typed `EthTxParams` object, converting all numeric fields to 0x-prefixed hex strings.
+     *
+     * @param data - Raw transaction parameter object with any combination of EthTxParams fields in number, string, or BigNumber form
+     * @param data.to - Recipient address
+     * @param data.value - Transfer value in wei; defaults to 0 if omitted
+     * @param data.nonce - Account nonce
+     * @param data.gasPrice - Gas price in wei; defaults to 0 if omitted
+     * @param data.gasLimit - Gas limit; defaults to 0 if omitted
+     * @param data.chainId - Chain ID; defaults to 1 (Ethereum mainnet) if omitted
+     * @param data.type - Transaction type (0, 1, 2, or 4); defaults to 0 if omitted
+     * @param data.maxPriorityFeePerGas - EIP-1559 priority fee per gas; defaults to 0 if omitted
+     * @param data.maxFeePerGas - EIP-1559 max fee per gas; defaults to 0 if omitted
+     * @param data.contractAddress - Optional ERC-20 contract address
+     * @param data.authorizationList - Optional EIP-7702 authorization list; defaults to []
+     * @param data.useValue - Whether to preserve value when sending tokens; defaults to false
+     * @returns Normalized `EthTxParams` with all numeric fields as 0x-prefixed hex strings
+     */
     convert2TxParam(data: any): EthTxParams {
         const param: EthTxParams = {
             to: data.to,
@@ -148,6 +237,25 @@ export class EthWallet extends BaseWallet {
         return param;
     }
 
+    /**
+     * Signs an Ethereum transaction (types 0, 1, 2, and 4) and returns the serialized hex string.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - 0x-prefixed hex-encoded secp256k1 private key (32 bytes)
+     * @param param.data - Transaction parameters (EthTxParams shape); pass through `convert2TxParam` first to normalize numeric fields
+     * @param param.data.to - Recipient address (`0x` + 40 hex chars); for token transfers this is the human recipient, not the contract
+     * @param param.data.value - Transfer value in wei as a hex or decimal string; `convert2TxParam` normalizes to `0x`-prefixed hex
+     * @param param.data.nonce - Account nonce as a hex or decimal string
+     * @param param.data.gasPrice - Gas price in wei (used for type 0 and type 1 transactions)
+     * @param param.data.gasLimit - Gas limit in gas units
+     * @param param.data.chainId - Chain ID as a hex or decimal string (e.g. `'0x1'` for Ethereum mainnet)
+     * @param param.data.type - Transaction type: `0` = legacy no-chainId, `1` = legacy EIP-155, `2` = EIP-1559, `4` = EIP-7702
+     * @param param.data.maxFeePerGas - Maximum total fee per gas in wei (type 2 and 4 only)
+     * @param param.data.maxPriorityFeePerGas - Maximum miner tip per gas in wei (type 2 and 4 only)
+     * @param param.data.contractAddress - Optional ERC-20 contract address; when set, `to` becomes the token recipient and calldata is auto-generated
+     * @param param.data.authorizationList - List of EIP-7702 authorization items (type 4 only)
+     * @returns Serialized signed transaction as a `0x`-prefixed hex string
+     */
     async signTransaction(param: SignTxParams): Promise<any> {
         try {
             const privateKey = param.privateKey;
@@ -299,6 +407,17 @@ export class EthWallet extends BaseWallet {
     //     return super.signCommonMsg({privateKey:params.privateKey, message:params.message, signType:SignType.Secp256k1})
     // }
 
+    /**
+     * Signs an EIP-7702 authorization list item, authorizing a contract to act on behalf of an EOA.
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - 0x-prefixed hex-encoded secp256k1 private key (32 bytes); must not be empty
+     * @param param.data - Authorization item fields
+     * @param param.data.chainId - Chain ID as a `0x`-prefixed hex string (`'0x'` means chain-agnostic, applies to all chains)
+     * @param param.data.address - Contract address to authorize (`0x` + 40 hex chars); use zero address to clear code
+     * @param param.data.nonce - Account nonce as a `0x`-prefixed hex string (`'0x'` for empty / zero nonce)
+     * @returns Signed `AuthorizationListItem` with `chainId`, `address`, `nonce`, `yParity`, `r`, `s` fields; leading zeros are stripped from all fields except `address`
+     */
     async signAuthorizationListItem(
         param: SignTxParams
     ): Promise<AuthorizationListItem> {
@@ -338,6 +457,19 @@ export class EthWallet extends BaseWallet {
         return auth;
     }
 
+    /**
+     * Signs an EIP-7702 authorization list item and normalizes the result for JSON-RPC submission.
+     *
+     * Identical to `signAuthorizationListItem` but additionally normalizes empty hex values (`'0x'` → `'0x0'`)
+     * in `chainId`, `nonce`, `yParity`, `r`, and `s` so the result is valid as a JSON-RPC parameter.
+     *
+     * @param param - Signing parameters (same shape as `signAuthorizationListItem`)
+     * @param param.privateKey - 0x-prefixed hex-encoded secp256k1 private key (32 bytes)
+     * @param param.data.chainId - Chain ID as a `0x`-prefixed hex string
+     * @param param.data.address - Contract address to authorize (`0x` + 40 hex chars)
+     * @param param.data.nonce - Account nonce as a `0x`-prefixed hex string
+     * @returns Signed `AuthorizationListItem` with all numeric fields normalized (no `'0x'` bare empty; use `'0x0'` instead)
+     */
     // as JSON-RPC param, there should not be pre-zero in hex of nonce/yParity/r/s
     async signAuthorizationListItemForRPC(
         param: SignTxParams
@@ -364,6 +496,16 @@ export class EthWallet extends BaseWallet {
         return '0x' + trimmedBody;
     }
 
+    /**
+     * Signs an Ethereum message using the specified message type (ETH_SIGN, PERSONAL_SIGN, or EIP-712 typed data).
+     *
+     * @param param - Signing parameters
+     * @param param.privateKey - 0x-prefixed hex-encoded secp256k1 private key (32 bytes); must not be empty or null
+     * @param param.data - Message payload as a `TypedMessage` object
+     * @param param.data.type - Message signing method: `MessageTypes.ETH_SIGN` (raw hash sign), `MessageTypes.PERSONAL_SIGN` (EIP-191 prefixed), `MessageTypes.TYPE_DATA_V1`, `MessageTypes.TYPE_DATA_V3`, or `MessageTypes.TYPE_DATA_V4`
+     * @param param.data.message - The message to sign; for ETH_SIGN / PERSONAL_SIGN this is a `0x`-prefixed hex string; for TYPE_DATA_V* this is a JSON-serialized typed-data object
+     * @returns `0x`-prefixed hex-encoded signature (65 bytes: r + s + v)
+     */
     async signMessage(param: SignTxParams): Promise<string> {
         if (!param.privateKey) {
             return Promise.reject(`${InvalidPrivateKeyError}: cannot be empty`);
@@ -455,6 +597,12 @@ export class EthWallet extends BaseWallet {
         );
     }
 
+    /**
+     * Generates the unsigned raw transaction payload for MPC signing flows.
+     *
+     * @param param - MPC raw transaction parameters (same fields as `SignTxParams`)
+     * @returns Object with `raw` (hex-encoded JSON of the unsigned tx data) and `hash` (0x-prefixed keccak256 message hash to be signed by MPC)
+     */
     async getMPCRawTransaction(param: MpcRawTransactionParam): Promise<any> {
         try {
             const mpcRaw = await this.signTransaction(param as SignTxParams);
@@ -467,6 +615,15 @@ export class EthWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Combines an unsigned raw transaction with an MPC signature to produce a signed, broadcast-ready transaction.
+     *
+     * @param param - MPC transaction parameters
+     * @param param.raw - Hex-encoded JSON of the unsigned transaction data (as returned by `getMPCRawTransaction`)
+     * @param param.sigs - Hex-encoded 64-byte compact signature (r || s) produced by the MPC signer
+     * @param param.publicKey - 0x-prefixed hex-encoded uncompressed secp256k1 public key (used to recover v)
+     * @returns 0x-prefixed hex-encoded RLP-serialized signed transaction ready for broadcast
+     */
     async getMPCTransaction(param: MpcTransactionParam): Promise<any> {
         try {
             const signedTx = eth.getMPCTransaction(
@@ -480,6 +637,12 @@ export class EthWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Computes the message hash for an MPC message-signing flow.
+     *
+     * @param param - MPC raw message parameters (same fields as `SignTxParams`; `privateKey` may be empty)
+     * @returns Object with `hash` (0x-prefixed hex-encoded message hash to be signed by MPC)
+     */
     async getMPCRawMessage(param: MpcRawTransactionParam): Promise<any> {
         try {
             const msgHash = await this.signMessage0(param as SignTxParams);
@@ -489,6 +652,15 @@ export class EthWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Combines a message hash with an MPC signature to produce a complete signed message.
+     *
+     * @param param - MPC message parameters
+     * @param param.hash - 0x-prefixed hex-encoded message hash (as returned by `getMPCRawMessage`)
+     * @param param.sigs - Hex-encoded 64-byte compact signature (r || s) produced by the MPC signer
+     * @param param.publicKey - 0x-prefixed hex-encoded uncompressed secp256k1 public key (used to recover v)
+     * @returns 0x-prefixed hex-encoded 65-byte signature (r + s + v)
+     */
     async getMPCSignedMessage(param: MpcMessageParam): Promise<any> {
         try {
             return Promise.resolve(
@@ -503,6 +675,12 @@ export class EthWallet extends BaseWallet {
         }
     }
 
+    /**
+     * Generates the unsigned raw transaction bytes for hardware wallet signing flows.
+     *
+     * @param param - Signing parameters (same shape as `signTransaction`)
+     * @returns 0x-prefixed hex-encoded RLP-serialized unsigned transaction (the `serializeRaw` field from the unsigned tx)
+     */
     async getHardWareRawTransaction(param: SignTxParams): Promise<any> {
         try {
             const rawTx = await this.signTransaction(param as SignTxParams);
@@ -513,6 +691,16 @@ export class EthWallet extends BaseWallet {
     }
 
     // BTC does not need to implement this interface. Hardware wallets can directly generate and broadcast transactions.
+    /**
+     * Combines an unsigned raw transaction with a hardware wallet signature (r, s, v) to produce a signed transaction.
+     *
+     * @param param - Hardware raw transaction parameters
+     * @param param.raw - 0x-prefixed hex-encoded RLP-serialized unsigned transaction (as returned by `getHardWareRawTransaction`)
+     * @param param.r - 0x-prefixed hex-encoded r component of the ECDSA signature (32 bytes)
+     * @param param.s - 0x-prefixed hex-encoded s component of the ECDSA signature (32 bytes)
+     * @param param.v - 0x-prefixed hex-encoded v (recovery id / chain-adjusted parity) of the ECDSA signature
+     * @returns 0x-prefixed hex-encoded RLP-serialized signed transaction ready for broadcast
+     */
     async getHardWareSignedTransaction(
         param: HardwareRawTransactionParam
     ): Promise<any> {
@@ -535,6 +723,16 @@ export class EthWallet extends BaseWallet {
         return Promise.resolve(base.toHex(signedTx.hash(), true));
     }
 
+    /**
+     * Validates a signed Ethereum transaction and optionally verifies its signature against a public key.
+     *
+     * @param param - Validation parameters
+     * @param param.tx - 0x-prefixed hex-encoded RLP-serialized signed transaction
+     * @param param.data - Optional additional validation data
+     * @param param.data.chainId - Optional chain ID to validate against; if omitted, chain ID is not checked
+     * @param param.data.publicKey - Optional 0x-prefixed hex-encoded public key to verify the signature against
+     * @returns JSON string of the deserialized transaction object if valid, or a JSON-stringified `Error` if signature verification fails
+     */
     async validSignedTransaction(
         param: ValidSignedTransactionParams
     ): Promise<any> {

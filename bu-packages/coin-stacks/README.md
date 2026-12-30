@@ -1,151 +1,65 @@
 # @okxweb3/coin-stacks
-Stacks SDK is used to interact with the Stacks blockchain, it contains various functions can be used to web3 wallet.
 
-## Installation
+Stacks wallet signing and exported Clarity, network and stacking utilities.
 
-### Npm
+## Position and public entry
 
-To obtain the latest version, simply require the project using npm :
+[Root map](../../README.md) · [Manifest](package.json) · [Public exports](src/index.ts)
 
-```shell
-npm install @okxweb3/coin-stacks
-```
+Current source manifest: `@okxweb3/coin-stacks` `2.4.15`; JavaScript entry `./dist/index.js` and declarations `./dist/index.d.ts`. Direct workspace dependencies: `@okxweb3/coin-base`. `@okxweb3/crypto-lib`, where declared, is an external dependency, not a local source package.
 
-## Usage
+The public entry exposes `StxWallet` through its exports. Start at [wallet implementation](src/Stxwallet.ts) for the selected method, then follow its types and helper imports. Other public low-level exports have separate contracts; a protocol feature or dependency does not automatically become a wallet capability.
 
-### Generate private key
+## API and conventions
 
-```typescript
-import {StxWallet} from "@okxweb3/coin-stacks";
+| Topic | Current contract |
+| --- | --- |
+| Keys / addresses | secp256k1 hex keys; derived keys append the 01 compression suffix. Addresses use c32check (SP/ST forms). getNewAddress accepts version Testnet for the testnet address path. |
+| Derivation | `m/44'/5757'/0'/0/{index}`; use `getDerivedPath({ index })`, then `getDerivedPrivateKey({ mnemonic, hdPath })` in an appropriate secret-handling context |
+| Units / context | STX amount and fee use integer microSTX (10^6/STX); token units follow contract precision. Number-typed transaction envelopes require safe integers. |
+| Result | Transaction helpers return their signTransactionResult structure; message methods return signature/publicKey. Signing does not imply network acceptance. |
 
-let wallet = new StxWallet()
-// private key
-let privateKey = await wallet.getRandomPrivateKey();
+### Capabilities and caller inputs
 
-// address
-let params: NewAddressParams = {
-    privateKey: privateKey
-};
-let address = await wallet.getNewAddress(params);
-```
+| Task | Entry / context |
+| --- | --- |
+| Transfer / token | type transfer / tokenTransfer with nested data containing nonce, fee, recipient and amount; token calls also need contract/function context |
+| Contract / deployment | contractCall / deployContract routes use their explicit argument types |
+| Stacking | allowContractCaller, delegateStx, revokeDelegateStx dispatch branches |
+| Message | signMessage and signStructuredData variants; return signature/publicKey object, Clarity values required for structured data |
+| Other exports | transactions, stacking, network and c32check modules are public; inspect their contracts separately |
 
-### Private key derivation
+### Constraints
 
-```typescript
-import {StxWallet} from "@okxweb3/coin-stacks";
+Network and stacking exports include network-capable helpers; do not describe the whole package as offline. Nonce/fee and any chain state must be supplied or obtained through an explicitly selected helper. The malformed former signTransaction(, params) example has been removed.
 
-let wallet = new StxWallet()
-let param = {
-    mnemonic: `gaze supreme human audit aisle entry galaxy shy lock time such auto`,
-    hdPath: "m/44'/5757'/0'/0/0"
-};
-let privateKey = await wallet.getDerivedPrivateKey(param);
-```
+Wallet methods use shared parameter envelopes but chain-specific `data`. Read the method before invoking message, MPC or hardware paths: inherited `BaseWallet` placeholders can reject `NotImplementedError`. Validation objects contain `isValid` and are not bare booleans; inspect the exact method result. Rejections may be string constants or errors. Broadcast and chain acceptance must be confirmed separately from producing signing material.
 
-### Generate address
+## Minimal use
 
-```typescript
-import {StxWallet} from "@okxweb3/coin-stacks";
+This Node.js consuming-project example checks a caller-supplied address only. Set `WALLET_ADDRESS` to an address in this package's supported format/network. The intended manifest package/version must already be resolvable; installation availability and browser compatibility are not verified here. It does not create keys, sign or broadcast.
 
-let wallet = new StxWallet()
-let params: NewAddressParams = {
-     privateKey: "33c4ad314d494632a36c27f9ac819e8d2986c0e26ad63052879f631a417c8adf"
-};
-let address = await wallet.getNewAddress(params);
-```
+```javascript
+const { StxWallet } = require('@okxweb3/coin-stacks');
 
-### Verify address
-```typescript
-import {StxWallet} from "@okxweb3/coin-stacks";
-
-let wallet = new StxWallet()
-let param = {
-    address: "SP1BJMEXW9J908SGBCNWQXKCHRGC4H4YYAE0EAVDW"
-} 
-const ok = await wallet.validAddress(param)
-```
-
-### Transfer Stx
-```typescript
-import {StxWallet} from "@okxweb3/coin-stacks";
-
-let wallet = new StxWallet()
-const secretKey = '//your private key';
-const to = 'SP2P58SJY1XH6GX4W3YGEPZ2058DD3JHBPJ8W843Q';
-const amount = 3000;
-const memo = '20';
-const nonce = 56;
-const fee = 300;
-let params: SignTxParams = {
-    privateKey: secretKey,
-    data: {
-        type: 'transfer',
-        data: {
-            to: to,
-            amount: amount,
-            memo: memo,
-            nonce: nonce,
-            fee: fee,
-        }
-    },
+async function main() {
+  const address = process.env.WALLET_ADDRESS;
+  if (!address) throw new Error('WALLET_ADDRESS is required');
+  const wallet = new StxWallet();
+  const result = await wallet.validAddress({ address });
+  console.log('Address valid:', result.isValid);
 }
-const tx = await wallet.signTransaction(params);
+main().catch(() => { console.error('Address validation failed'); process.exitCode = 1; });
 ```
 
-### Transfer token
-```typescript
-import {StxWallet} from "@okxweb3/coin-stacks";
+For a signing integration, caller-supplied keys, current chain context and type-specific fields in the table above are required. The validation example is not a complete transaction workflow. Do not hardcode secrets or log private-key validation results. Use integer-safe amounts and distinguish binary bytes, encoded strings and message payloads.
 
-let wallet = new StxWallet()
-const key = "33c4ad314d494632a36c27f9ac819e8d2986c0e26ad63052879f631a417c8adf";
-const from = "SP2XYBM8MD5T50WAMQ86E8HKR85BAEKBECNE1HHVY";
-const to = "SP3HXJJMJQ06GNAZ8XWDN1QM48JEDC6PP6W3YZPZJ";
-const memo = "110317";
-const contract = "SP466FNC0P7JWTNM2R9T199QRZN1MYEDTAR0KP27";
-const contract_name = "miamicoin-token";
-const function_name = "transfer";
-const token_name = "miamicoin";
+## Source and validation navigation
 
-const amount = 21;
-const nonce = 21;
-const fee = 200000;
-let params: SignTxParams = {
-    privateKey: key,
-    data: {
-        type: 'tokenTransfer',
-        data: {
-            from: from,
-            to: to,
-            memo: memo,
-            contract: contract,
-            contractName: contract_name,
-            functionName: function_name,
-            tokenName: token_name,
-            amount: amount,
-            nonce: nonce,
-            fee: fee
-        }
-    }
-}
-const tx = await wallet.signTransaction(, params);
-```
+[Wallet and parameter types](src/Stxwallet.ts) · [Public entry](src/index.ts) · [Tests](tests) · [Chain specification](STACKS.md) · [Knowledge pages](../../context-kg/business/chains/stacks) · [Development context](../../CLAUDE.md)
 
-### Sign message
-```typescript
-import {StxWallet} from "@okxweb3/coin-stacks";
+Use the specification for protocol context, then verify the selected API in source and existing tests. Static reading of tests proves that cases exist, not that they pass. From this package directory, existing `npm run build` runs its TypeScript build and `npm test` runs Jest. Installed dependencies and built workspace dependency outputs are prerequisites. Commands and examples were statically inspected only: no installation, build, test or example execution was performed in this documentation round.
 
-let wallet = new StxWallet()
-const privateKey = "bcf62fdd286f9b30b2c289cce3189dbf3b502dcd955b2dc4f67d18d77f3e73c7"
-const param: SignTxParams = {
-    privateKey: privateKey,
-    data: {
-        type: "signMessage",
-        message: "Hello World"
-    }
-}
-const sig = await wallet.signMessage(param);
-```
+## License and unresolved context
 
-
-## License
-Current package is [MIT](<https://github.com/okx/js-wallet-sdk/blob/main/LICENSE>) licensed.
+See [manifest](package.json) and [repository LICENSE](../../LICENSE); retain any package-specific license files and dependency notices. Historical README license labels are not resolved by this rewrite. Other documents may retain old package names, APIs or protocol-level claims; source wins when they conflict, and non-README corrections are separate work.

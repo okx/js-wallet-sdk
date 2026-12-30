@@ -7,6 +7,7 @@ import { signUtil } from '@okxweb3/crypto-lib';
 import { base } from '@okxweb3/coin-base';
 import {
     getAddressType,
+    private2public,
     privateKeyFromWIF,
     sign,
     signBtc,
@@ -36,8 +37,7 @@ import { Output } from './bitcoinjs-lib/transaction';
 import { isP2SHScript, isP2TR } from './bitcoinjs-lib/psbt/psbtutils';
 import * as bscript from './bitcoinjs-lib/script';
 import { sha256 } from './bitcoinjs-lib/crypto';
-import { range } from './bitcoinjs-lib/bip174/converter/tools';
-import { pbkdf2Sync, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 
 const schnorr = signUtil.schnorr.secp256k1.schnorr;
 const defaultMaximumFeeRate = 5000;
@@ -319,18 +319,14 @@ export function signPsbtWithKeyPathAndScriptPathImpl(
         },
     };
 
-    let allowedSighashTypes = [
-        Transaction.SIGHASH_SINGLE | Transaction.SIGHASH_ANYONECANPAY,
-        Transaction.SIGHASH_ALL,
-        Transaction.SIGHASH_DEFAULT,
-    ];
     const getSigner = () => {
         return {
-            psbtIndex: 0,
             needTweak: true,
             tweakHash: Buffer.alloc(0),
-            toSignInputsMap: signInputMap,
-            publicKey: Buffer.alloc(0),
+            // Derive pubkey from current private key (tweaked or not)
+            get publicKey() {
+                return private2public(this.getPrivateKey().toString('hex'));
+            },
             getPrivateKey() {
                 let privKey = base.fromHex(privKeyHex);
                 if (this.needTweak) {
@@ -368,16 +364,13 @@ export function signPsbtWithKeyPathAndScriptPathImpl(
             continue;
         }
 
-        // set useTweakSigner, new psbt sign method (aligned with Unisat)
-        if (signInputMap?.get(i)?.useTweakSigner !== undefined) {
+        // set useTweakedSigner, new psbt sign method (aligned with Unisat)
+        if (signInputMap?.get(i)?.useTweakedSigner !== undefined) {
             const input = psbt.data.inputs[i];
 
             let tapLeafHashToSign: Buffer | undefined;
             let forUseTweakSigner = getSigner();
             let allowedSighashTypes = getAllowedSighashTypes();
-
-            forUseTweakSigner.psbtIndex = i;
-            forUseTweakSigner.publicKey = wif2Public(privateKey, network);
 
             const signInput = signInputMap.get(i)!;
 
@@ -385,24 +378,29 @@ export function signPsbtWithKeyPathAndScriptPathImpl(
                 allowedSighashTypes = signInput.sighashTypes;
             }
 
-            // both taproot and non-taproot
             // @ts-ignore
-            forUseTweakSigner.needTweak = signInput.useTweakSigner;
-            if (forUseTweakSigner.needTweak) {
-                forUseTweakSigner.publicKey = Buffer.from(
-                    taproot.taprootTweakPubkey(
-                        toXOnly(wif2Public(privateKey, network)),
-                        forUseTweakSigner.tweakHash
-                    )[0]
-                );
-            }
+            forUseTweakSigner.needTweak = signInput.useTweakedSigner;
 
             if (isTaprootInput(input)) {
-                if (!input.tapInternalKey && !input.tapLeafScript) {
-                    // don't need internal key if have leaf script
-                    input.tapInternalKey = toXOnly(
-                        wif2Public(privateKey, network)
-                    );
+                const xOnlyPubKey = toXOnly(wif2Public(privateKey, network));
+
+                // Check if this is a key-path P2TR by comparing witnessUtxo script
+                let isKeyPathP2TR = false;
+                if (input.witnessUtxo) {
+                    const { output } = payments.p2tr({
+                        internalPubkey: xOnlyPubKey,
+                        network,
+                    });
+                    if (input.witnessUtxo.script.toString('hex') === output?.toString('hex')) {
+                        isKeyPathP2TR = true;
+                    }
+                }
+
+                if (isKeyPathP2TR) {
+                    input.tapInternalKey = xOnlyPubKey;
+                } else {
+                    // Non-keypath: remove tapInternalKey to prevent key-path signing
+                    delete input.tapInternalKey;
                 }
 
                 if (signInput.tapLeafHashToSign !== undefined) {
@@ -430,7 +428,7 @@ export function signPsbtWithKeyPathAndScriptPathImpl(
                 throw e;
             }
         } else {
-            // Didn't set useTweakSigner, old psbt sign method
+            // Didn't set useTweakedSigner, old psbt sign method
             signer.psbtIndex = i;
             const input = psbt.data.inputs[i];
             if (isTaprootInput(input)) {
@@ -483,12 +481,8 @@ export function signPsbtWithKeyPathAndScriptPathImpl(
                 signer.publicKey = wif2Public(privateKey, network);
             }
             try {
-                if (signInputMap?.has(i)) {
-                    const sighashTypes = signInputMap?.get(i)?.sighashTypes;
-                    if (sighashTypes != undefined) {
-                        allowedSighashTypes = sighashTypes;
-                    }
-                }
+                const allowedSighashTypes =
+                    signInputMap.get(i)?.sighashTypes ?? getAllowedSighashTypes();
                 psbt.signInput(i, signer, allowedSighashTypes);
                 if (autoFinalized != undefined && !autoFinalized) {
                     continue;
@@ -569,7 +563,6 @@ export function extractPsbtTransaction(
         extractedTransaction = psbt.finalizeAllInputs().extractTransaction();
     } catch (e) {
         extractedTransaction = psbt.extractTransaction();
-        console.log(e);
     }
 
     return extractedTransaction.toHex();

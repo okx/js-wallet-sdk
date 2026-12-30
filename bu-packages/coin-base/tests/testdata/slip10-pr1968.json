@@ -1,0 +1,19 @@
+{
+  "source": "https://github.com/tectonic-labs/slips/blob/62fb9f40b1cccc7bd905ce1a5afeb0e731448206/slip-0010.md",
+  "input": "Published test vector 1: 16 bytes with byte[i] = i. Public fixtures only; never use this input for real keys.",
+  "publicKeyEncoding": "SHA-256 of raw FIPS 204 public key; omit the proposal's leading 0x00 serialization prefix",
+  "vectors": [
+    { "algorithm": "ML-DSA-44", "path": "m", "publicKeySha256": "6cc3b5179ac63de1557bf2c2fb986de0c61faffbbd2ae8b9b8d18d6e774d27d6" },
+    { "algorithm": "ML-DSA-44", "path": "m/0'", "publicKeySha256": "5954532aade7a598c473bcf1ff3fd9db4718324ce2b7fcee494869f90398b0eb" },
+    { "algorithm": "ML-DSA-44", "path": "m/0'/1'", "publicKeySha256": "c7e1c6302feda0de1643a6d4a89bfa64315d9922a3b302183ae8874cf92c1469" },
+    { "algorithm": "ML-DSA-44", "path": "m/0'/1'/2'", "publicKeySha256": "0344f48730a753c250b960728f7666c9c079c5612f2f3753cdbbc798107a1378" },
+    { "algorithm": "ML-DSA-44", "path": "m/0'/1'/2'/2'", "publicKeySha256": "6be73e029b0b03c8a07e611cbca2495d075ec31eeb190529bb1c19b78dc1b3a8" },
+    { "algorithm": "ML-DSA-44", "path": "m/0'/1'/2'/2'/1000000000'", "publicKeySha256": "e0c67a3386d942db4cb1b5889191960acee06dd499f3e95164dc0513cb7a91e8" },
+    { "algorithm": "ML-DSA-65", "path": "m", "publicKeySha256": "f41b8366cd9b720dbab9dfcefde673e4c19798192d7543f30f277e57e77ba457" },
+    { "algorithm": "ML-DSA-65", "path": "m/0'", "publicKeySha256": "1d9d7fce0a1560acef9b117f3e3022cb0bdd46f30a3134db33165baf66b53e7e" },
+    { "algorithm": "ML-DSA-65", "path": "m/0'/1'", "publicKeySha256": "0fdc416cbe544a493b59ae8112a907d5acf09ed4583eb8e12d6c769bcf394943" },
+    { "algorithm": "ML-DSA-65", "path": "m/0'/1'/2'", "publicKeySha256": "6db4146987c59099709622700d66bcb07b8d49e1007ea6570e15fc3f6dac1c53" },
+    { "algorithm": "ML-DSA-65", "path": "m/0'/1'/2'/2'", "publicKeySha256": "d487dcf16e74ddd731fafe780d0e5e8b8d338d4f7a3b7e209f8b4c519419764d" },
+    { "algorithm": "ML-DSA-65", "path": "m/0'/1'/2'/2'/1000000000'", "publicKeySha256": "9591ff122a7eff9cd64100f2123e678db9c257815ec5570b0b6acd8847e62f24" }
+  ]
+}

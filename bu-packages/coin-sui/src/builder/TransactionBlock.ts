@@ -24,6 +24,7 @@ import {
 } from './Transactions';
 import {
   BuilderCallArg,
+  FundsWithdrawalCallArg,
   getIdFromCallArg,
   Inputs,
   isMutableSharedObjectInput,
@@ -130,20 +131,18 @@ export class TransactionBlock {
   /**
    * Converts from a serialized transaction format to a `Transaction` class.
    * There are two supported serialized formats:
-   * - A string returned from `Transaction#serialize`. The serialized format must be compatible, or it will throw an error.
+   * - A V1 builder JSON string or fully resolved V2 JSON from the Sui SDK's `toJSON()` or `getData()`.
    * - A byte array (or base64-encoded bytes) containing BCS transaction data.
    */
   static from(serialized: string | Uint8Array) {
     const tx = new TransactionBlock();
 
-    // Check for bytes:
-    if (typeof serialized !== 'string' || !serialized.startsWith('{')) {
+    const json = typeof serialized === 'string' ? serialized.trimStart() : '';
+    if (json.startsWith('{') || json.startsWith('[')) {
+      tx.#blockData = TransactionBlockDataBuilder.restore(JSON.parse(json));
+    } else {
       tx.#blockData = TransactionBlockDataBuilder.fromBytes(
         typeof serialized === 'string' ? fromB64(serialized) : serialized,
-      );
-    } else {
-      tx.#blockData = TransactionBlockDataBuilder.restore(
-        JSON.parse(serialized),
       );
     }
 
@@ -248,9 +247,13 @@ export class TransactionBlock {
    */
   object(value: ObjectId | ObjectCallArg) {
     const id = getIdFromCallArg(value);
-    // deduplicate
+    // deduplicate (skip FundsWithdrawal inputs which are also type 'object')
     const inserted = this.#blockData.inputs.find(
-      (i) => i.type === 'object' && id === getIdFromCallArg(i.value),
+      (i) =>
+        i.type === 'object' &&
+        i.value != null &&
+        !(typeof i.value === 'object' && 'FundsWithdrawal' in i.value) &&
+        id === getIdFromCallArg(i.value),
     );
     return inserted ?? this.#input('object', value);
   }
@@ -279,6 +282,14 @@ export class TransactionBlock {
         ? Inputs.Pure(value, type)
         : value,
     );
+  }
+
+  /**
+   * Add a FundsWithdrawal input for SIP-58 address balance transfers.
+   */
+  withdrawal(amount: bigint | string, typeStr: string) {
+    const value = Inputs.FundsWithdrawal(amount, typeStr);
+    return this.#input('object', value);
   }
 
   /** Add a transaction to the transaction block. */

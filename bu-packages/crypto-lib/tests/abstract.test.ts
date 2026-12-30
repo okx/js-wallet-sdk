@@ -845,7 +845,7 @@ describe('Schnorr Abstract Module Tests', () => {
       expect(result).toBeDefined();
     });
 
-    test('hash_to_field with _internal_pass expand', () => {
+    test('hash_to_field rejects unsupported _internal_pass expansion', () => {
       const msg = Buffer.from('test message');
       const count = 1;
       const H = {
@@ -869,8 +869,7 @@ describe('Schnorr Abstract Module Tests', () => {
         hash: hashFn as any,
       };
 
-      const result = hash_to_field(msg, count, options);
-      expect(result).toBeDefined();
+      expect(() => hash_to_field(msg, count, options)).toThrow('expand must be "xmd" or "xof"');
     });
 
     test('hash_to_field with invalid expand', () => {

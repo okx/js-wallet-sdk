@@ -1,5 +1,30 @@
 import { secp256k1, ed25519, p256 } from '../src/signutil';
 
+describe('Constant-time byte comparison', () => {
+  const { byteEqual } = require('../src/signutil/timing');
+
+  test('byteEqual handles equality and length mismatches', () => {
+    expect(byteEqual(Uint8Array.from([1, 2, 3]), Uint8Array.from([1, 2, 3]))).toBe(true);
+    expect(byteEqual(Uint8Array.from([1, 2, 3]), Uint8Array.from([1, 2, 4]))).toBe(false);
+    expect(byteEqual(Uint8Array.from([1, 2, 3]), Uint8Array.from([1, 2]))).toBe(false);
+  });
+
+  test('secp256k1 and P-256 verification returns correct results', () => {
+    const message = require('crypto').createHash('sha256').update('ct-compare').digest();
+    const sk = Buffer.from('1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef', 'hex');
+
+    const s1 = secp256k1.sign(message, sk);
+    const pub1 = secp256k1.publicKeyCreate(sk, true);
+    expect(secp256k1.verify(message, s1.signature, s1.recovery, pub1)).toBe(true);
+    expect(secp256k1.verify(message, s1.signature, s1.recovery, secp256k1.publicKeyCreate(
+      Buffer.from('1111111111111111111111111111111111111111111111111111111111111111', 'hex'), true))).toBe(false);
+
+    const s2 = p256.sign(message, sk);
+    const pub2 = p256.publicKeyCreate(sk, false);
+    expect(p256.verify(message, s2.signature, s2.recovery, pub2)).toBe(true);
+  });
+});
+
 describe('SignUtil Module Tests', () => {
   describe('Secp256k1 Tests', () => {
     test('sign function test', () => {
@@ -734,9 +759,7 @@ describe('SignUtil Module Tests', () => {
         '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef',
         'hex'
       );
-      expect(() =>
-        secp256k1.verifyWithNoRecovery(hash, signature, invalidKey)
-      ).toThrow();
+      expect(secp256k1.verifyWithNoRecovery(hash, signature, invalidKey)).toBe(false);
     });
 
     test('ed25519 sign with invalid private key', () => {

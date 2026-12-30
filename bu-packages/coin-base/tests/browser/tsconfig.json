@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2020", "dom"],
+    "rootDir": "../..",
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": ["types.ts"]
+}

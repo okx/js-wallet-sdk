@@ -15,5 +15,4 @@ export enum BtcXrcTypes {
     RUNEMAIN = 103,
     PSBT_DECODE = 104,
     ARC20 = 114,
-    CAT20 = 115,
 }

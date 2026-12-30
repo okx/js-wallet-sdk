@@ -165,7 +165,7 @@ export class SrcInscriptionTool {
             commitTxPrevOutputList.map((a) => a.address),
             network
         );
-        const fee = Math.floor(vsize * commitFeeRate);
+        const fee = Math.ceil(vsize * commitFeeRate);
         const changeAmount =
             totalSenderAmount - totalRevealPrevOutputValue - fee;
         if (changeAmount >= minChangeValue) {
@@ -181,7 +181,7 @@ export class SrcInscriptionTool {
                 commitTxPrevOutputList.map((a) => a.address),
                 network
             );
-            const feeWithoutChange = Math.floor(
+            const feeWithoutChange = Math.ceil(
                 vsizeWithoutChange * commitFeeRate
             );
             if (

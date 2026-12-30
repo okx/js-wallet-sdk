@@ -1,11 +1,15 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { create as superstructCreate, Struct } from 'superstruct';
+import { create as superstructCreate, define, Struct } from 'superstruct';
 
 export function create<T, S>(value: T, struct: Struct<T, S>): T {
   return superstructCreate(value, struct);
 }
+
+export const SuiAddressInput = define<string>('Sui address', (value) =>
+  typeof value === 'string' && /^(?:0x)?[a-f0-9]{1,64}$/i.test(value),
+);
 
 export type WellKnownEncoding =
   | {

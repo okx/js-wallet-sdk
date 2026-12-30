@@ -429,7 +429,7 @@ describe('psbt key and script path', () => {
         verifyPubKey = pubKeyX,
         useMerkleRoot = false,
         disableTweakSigner?: boolean,
-        useTweakSigner?: boolean,
+        useTweakedSigner?: boolean,
         useKeySig = false,
         network?: bitcoin.networks.Network
     ) {
@@ -517,7 +517,7 @@ describe('psbt key and script path', () => {
                 index: inputIndex,
                 address: address,
                 disableTweakSigner,
-                useTweakSigner,
+                useTweakedSigner,
             },
         ];
         const signedPsbtHex = await signPsbt(privKey, psbtHex, toSignInputs);
@@ -1484,4 +1484,245 @@ describe('psbtutils.ts coverage tests', () => {
             false
         );
     });
+});
+
+// ── PSBT Signing Variants — 8 variants × 5 sign combos ──
+// Tests signPsbtWithKeyPathAndScriptPath with all taproot structures + P2WPKH/P2SH-P2WPKH.
+// Schnorr sigs differ each run (random nonce), so we assert: pass/fail, sig type, verify status.
+
+describe('psbt signing variants', () => {
+    const privKey = 'L3tMcMa65VSvZNtSRAE75W2HKzkhB3Mqj8FjP5ct4QUaHcznHhYh';
+    const w = new BtcWallet();
+    const schnorr = signUtil.schnorr.secp256k1.schnorr;
+
+    const variants: Record<string, { psbt: string; address: string }> = {
+        'noMerkle-noLeaf': {
+            psbt: '70736274ff01005e02000000010fbe86ef424a561495f949fb31e6c29d5d298f3ad6b3131b3bc2b9285b76a33c0000000000ffffffff01e204000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa88128000000000001012bdc0500000000000022512006485e9a652119fed21b575937564d374162dbe4f460ce7acb2bdc6c6eac153f0117201cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b0000',
+            address:
+                'bc1pqey9axn9yyvla5sm2avnw4jdxaqk9kly73svu7kt90wxcm4vz5lst9fagv',
+        },
+        'noMerkle-rawLeaf': {
+            psbt: '70736274ff01005e02000000010fbe86ef424a561495f949fb31e6c29d5d298f3ad6b3131b3bc2b9285b76a33c0000000000ffffffff01e204000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa88128000000000001012bdc05000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa881282215c11cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b23201cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58bacc00117201cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b0000',
+            address:
+                'bc1pqey9axn9yyvla5sm2avnw4jdxaqk9kly73svu7kt90wxcm4vz5lst9fagv',
+        },
+        'noMerkle-tweakedLeaf': {
+            psbt: '70736274ff01005e02000000010fbe86ef424a561495f949fb31e6c29d5d298f3ad6b3131b3bc2b9285b76a33c0000000000ffffffff01e204000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa88128000000000001012bdc05000000000000225120063e6541f4821245d2ef48e4117aeaeae74e7304245a1ca3a4001e499fecf66e2215c11cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b232006485e9a652119fed21b575937564d374162dbe4f460ce7acb2bdc6c6eac153facc00117201cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b0000',
+            address:
+                'bc1pqey9axn9yyvla5sm2avnw4jdxaqk9kly73svu7kt90wxcm4vz5lst9fagv',
+        },
+        'withMerkle-noLeaf': {
+            psbt: '70736274ff01005e02000000010fbe86ef424a561495f949fb31e6c29d5d298f3ad6b3131b3bc2b9285b76a33c0000000000ffffffff01e204000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa88128000000000001012bdc05000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa881280117201cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b0118207f7b21eb1ad3b3f37ee89a6c7a64547733d7d29b656e3b56946e5228ded891470000',
+            address:
+                'bc1pqey9axn9yyvla5sm2avnw4jdxaqk9kly73svu7kt90wxcm4vz5lst9fagv',
+        },
+        'withMerkle-rawLeaf': {
+            psbt: '70736274ff01005e02000000010fbe86ef424a561495f949fb31e6c29d5d298f3ad6b3131b3bc2b9285b76a33c0000000000ffffffff01e204000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa88128000000000001012bdc05000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa881282215c11cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b23201cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58bacc00117201cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b0118207f7b21eb1ad3b3f37ee89a6c7a64547733d7d29b656e3b56946e5228ded891470000',
+            address:
+                'bc1pqey9axn9yyvla5sm2avnw4jdxaqk9kly73svu7kt90wxcm4vz5lst9fagv',
+        },
+        'withMerkle-tweakedLeaf': {
+            psbt: '70736274ff01005e02000000010fbe86ef424a561495f949fb31e6c29d5d298f3ad6b3131b3bc2b9285b76a33c0000000000ffffffff01e204000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa88128000000000001012bdc05000000000000225120063e6541f4821245d2ef48e4117aeaeae74e7304245a1ca3a4001e499fecf66e2215c11cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b232006485e9a652119fed21b575937564d374162dbe4f460ce7acb2bdc6c6eac153facc00117201cd5fd4ee0269fe8bdc27c2a5e6738464a7e1f62964364526548b9899970c58b011820c68c3d1117d0cf8206c045a6f43e282b39f6207d08819c199bbeeff17de3654e0000',
+            address:
+                'bc1pqey9axn9yyvla5sm2avnw4jdxaqk9kly73svu7kt90wxcm4vz5lst9fagv',
+        },
+        p2wpkh: {
+            psbt: '70736274ff01005e02000000010fbe86ef424a561495f949fb31e6c29d5d298f3ad6b3131b3bc2b9285b76a33c0000000000ffffffff01e204000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa88128000000000001011fdc05000000000000160014a8d63d783494b526605db529bedaecc346e4bac80000',
+            address: 'bc1q4rtr67p5jj6jvczak55makhvcdrwfwkg7qnz5m',
+        },
+        'p2sh-p2wpkh': {
+            psbt: '70736274ff01005e02000000010fbe86ef424a561495f949fb31e6c29d5d298f3ad6b3131b3bc2b9285b76a33c0000000000ffffffff01e204000000000000225120f998479f59a8dd697b8ce4e7a49d232193e2d891ee287fa40261feb28fa881280000000000010120dc0500000000000017a914173818783df89f42bb6f8030db922cf12e211780870104160014a8d63d783494b526605db529bedaecc346e4bac80000',
+            address: '33onfYb1uqXWhvMNNSneW9jdut3wUhpgVL',
+        },
+    };
+
+    type Combo = { label: string; dts?: boolean; uts?: boolean };
+    const combos: Combo[] = [
+        { label: 'default' },
+        { label: 'dts=false', dts: false },
+        { label: 'dts=true', dts: true },
+        { label: 'uts=false', uts: false },
+        { label: 'uts=true', uts: true },
+    ];
+
+    // Expected: [sigTypes[], verified[]] for pass, or null for fail
+    type Exp = [string[], boolean[]] | null;
+    // Expected results matching JS opt2 baseline (Unisat verification)
+    const expected: Record<string, Record<string, Exp>> = {
+        'noMerkle-noLeaf': {
+            default: [['tapKeySig'], [true]],
+            'dts=false': [['tapKeySig'], [true]],
+            'dts=true': null,
+            'uts=false': null,
+            'uts=true': [['tapKeySig'], [true]],
+        },
+        'noMerkle-rawLeaf': {
+            default: [['tapScriptSig'], [true]],
+            'dts=false': [['tapScriptSig'], [true]],
+            'dts=true': [['tapScriptSig'], [true]],
+            'uts=false': [['tapScriptSig'], [true]],
+            'uts=true': [['tapScriptSig'], [true]],
+        },
+        'noMerkle-tweakedLeaf': {
+            default: [['tapScriptSig'], [true]],
+            'dts=false': [['tapScriptSig'], [true]],
+            'dts=true': [['tapScriptSig'], [true]],
+            'uts=false': [['tapScriptSig'], [true]],
+            'uts=true': [['tapScriptSig'], [true]],
+        },
+        'withMerkle-noLeaf': {
+            default: [['tapKeySig'], [true]],
+            'dts=false': [['tapKeySig'], [true]],
+            'dts=true': [['tapKeySig'], [false]],
+            'uts=false': null,
+            'uts=true': null,
+        },
+        'withMerkle-rawLeaf': {
+            default: [
+                ['tapKeySig', 'tapScriptSig'],
+                [true, false],
+            ],
+            'dts=false': [
+                ['tapKeySig', 'tapScriptSig'],
+                [true, false],
+            ],
+            'dts=true': [
+                ['tapKeySig', 'tapScriptSig'],
+                [false, false],
+            ],
+            'uts=false': [['tapScriptSig'], [true]],
+            'uts=true': [['tapScriptSig'], [true]],
+        },
+        'withMerkle-tweakedLeaf': {
+            default: [
+                ['tapKeySig', 'tapScriptSig'],
+                [true, false],
+            ],
+            'dts=false': [
+                ['tapKeySig', 'tapScriptSig'],
+                [true, false],
+            ],
+            'dts=true': [
+                ['tapKeySig', 'tapScriptSig'],
+                [false, false],
+            ],
+            'uts=false': [['tapScriptSig'], [true]],
+            'uts=true': [['tapScriptSig'], [true]],
+        },
+        p2wpkh: {
+            default: [['partialSig'], [true]],
+            'dts=false': [['partialSig'], [true]],
+            'dts=true': [['partialSig'], [true]],
+            'uts=false': [['partialSig'], [true]],
+            'uts=true': [['partialSig'], [true]],
+        },
+        'p2sh-p2wpkh': {
+            default: [['partialSig'], [true]],
+            'dts=false': [['partialSig'], [true]],
+            'dts=true': [['partialSig'], [true]],
+            'uts=false': [['partialSig'], [true]],
+            'uts=true': [['partialSig'], [true]],
+        },
+    };
+
+    async function doSign(psbtHex: string, address: string, combo: Combo) {
+        const input: any = { index: 0, address };
+        if (combo.dts !== undefined) input.disableTweakSigner = combo.dts;
+        if (combo.uts !== undefined) input.useTweakedSigner = combo.uts;
+        return await w.signTransaction({
+            privateKey: privKey,
+            data: {
+                type: BtcXrcTypes.PSBT_KEY_SCRIPT_PATH,
+                psbt: psbtHex,
+                autoFinalized: false,
+                toSignInputs: [input],
+            },
+        } as any);
+    }
+
+    function analyzeSigs(signedHex: string) {
+        const p = bitcoin.psbt.Psbt.fromHex(signedHex, {
+            network: networks.bitcoin,
+        });
+        const inp = (p as any).data.inputs[0];
+        const sigs: { type: string; verified: boolean }[] = [];
+
+        if (inp.tapKeySig) {
+            let v = false;
+            try {
+                const saved = inp.tapScriptSig;
+                inp.tapScriptSig = undefined;
+                v = (p as any).validateSignaturesOfInput(
+                    0,
+                    (pk: any, msg: any, sig: any) =>
+                        schnorr.verify(sig, msg, pk)
+                );
+                inp.tapScriptSig = saved;
+            } catch {
+                v = false;
+            }
+            sigs.push({ type: 'tapKeySig', verified: v });
+        }
+        if (inp.tapScriptSig?.length > 0) {
+            let v = false;
+            try {
+                const saved = inp.tapKeySig;
+                inp.tapKeySig = undefined;
+                v = (p as any).validateSignaturesOfInput(
+                    0,
+                    (pk: any, msg: any, sig: any) =>
+                        schnorr.verify(sig, msg, pk)
+                );
+                inp.tapKeySig = saved;
+            } catch {
+                v = false;
+            }
+            sigs.push({ type: 'tapScriptSig', verified: v });
+        }
+        if (inp.partialSig?.length > 0) {
+            let v = false;
+            try {
+                v = (p as any).validateSignaturesOfInput(
+                    0,
+                    (pk: any, msg: any, sig: any) =>
+                        signUtil.secp256k1.verifyWithNoRecovery(msg, sig, pk)
+                );
+            } catch {
+                v = false;
+            }
+            sigs.push({ type: 'partialSig', verified: v });
+        }
+        if (sigs.length === 0) sigs.push({ type: 'none', verified: false });
+        return sigs;
+    }
+
+    for (const [vName, v] of Object.entries(variants)) {
+        describe(vName, () => {
+            for (const combo of combos) {
+                const exp = expected[vName][combo.label];
+                if (exp === null) {
+                    it(`${combo.label} - fail`, async () => {
+                        await expect(
+                            doSign(v.psbt, v.address, combo)
+                        ).rejects.toBeDefined();
+                    });
+                } else {
+                    const [expTypes, expVerified] = exp;
+                    it(`${combo.label} - ${expTypes.join(
+                        '+'
+                    )} [${expVerified.map((x) =>
+                        x ? 'pass' : 'fail'
+                    )}]`, async () => {
+                        const signed = await doSign(v.psbt, v.address, combo);
+                        expect(signed).toBeTruthy();
+                        const sigs = analyzeSigs(signed as string);
+                        expect(sigs.map((s) => s.type)).toEqual(expTypes);
+                        expect(sigs.map((s) => s.verified)).toEqual(
+                            expVerified
+                        );
+                    });
+                }
+            }
+        });
+    }
 });
